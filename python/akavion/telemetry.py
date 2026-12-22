@@ -79,24 +79,31 @@ def _exporter():
     from opentelemetry.exporter.otlp.proto.http import Compression
     from opentelemetry.exporter.otlp.proto.http.metric_exporter import OTLPMetricExporter
     from opentelemetry.sdk.metrics.export import MetricExporter, MetricExportResult
-    # Never forward caller-provided auth to a redirect destination.
+    transport_headers = {'content-type': 'application/x-protobuf', **headers}
+    if compression != 'none':
+        transport_headers['content-encoding'] = compression
+    expected_url = requests.Request('POST', endpoint).prepare().url
+    # Enforce the final request at the public Requests boundary. Different OTel
+    # releases merge environment headers and store transport state differently.
     class NoRedirect(requests.Session):
-        def request(self, *args, **kwargs):
+        def send(self, request, **kwargs):
+            body = request.body
+            if (request.method != 'POST' or request.url != expected_url
+                    or not isinstance(body, bytes) or len(body) > 65536):
+                raise requests.RequestException('invalid_otlp_request')
+            request.headers.clear()
+            request.headers.update(transport_headers)
+            request.headers['content-length'] = str(len(body))
             kwargs['allow_redirects'] = False
-            return super().request(*args, **kwargs)
+            response = super().send(request, **kwargs)
+            if 300 <= response.status_code < 400:
+                response.close()
+                raise requests.RequestException('otlp_redirect_rejected')
+            return response
     session = NoRedirect()
     session.trust_env = False
     wrapped = OTLPMetricExporter(endpoint=endpoint, headers=headers, timeout=timeout,
-                                session=session, compression=Compression(compression), max_request_size=65536)
-    # The pinned 1.46.2 exporter merges common environment headers even when
-    # signal-specific headers are supplied. Replace that private transport map
-    # with the already validated, precedence-resolved values. Never mutate
-    # process environment or monkey-patch the application's OTel classes.
-    wrapped._client._headers = {'content-type': 'application/x-protobuf', **headers}
-    if compression != 'none':
-        wrapped._client._headers['content-encoding'] = compression
-    else:
-        wrapped._client._headers.pop('content-encoding', None)
+                                session=session, compression=Compression(compression))
     creator_pid = os.getpid()
     class ConsentedExporter(MetricExporter):
         def __init__(self):

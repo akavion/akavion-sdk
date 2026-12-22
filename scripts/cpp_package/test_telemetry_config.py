@@ -310,6 +310,41 @@ class Metrics(Consent):
             else:
                 self.assertEqual(config.categories(strict=True), expected)
 
+    def test_http_transport_refuses_redirects_and_oversize_requests(self):
+        from opentelemetry.sdk.metrics import MeterProvider
+        from opentelemetry.sdk.metrics.export import InMemoryMetricReader, MetricExportResult
+        from opentelemetry.sdk.resources import Resource
+        observed = []
+        class Handler(BaseHTTPRequestHandler):
+            def log_message(self, *_args):
+                pass
+            def do_POST(self):
+                observed.append((self.path, len(self.rfile.read(int(self.headers['Content-Length'])))))
+                self.send_response(307)
+                self.send_header('Location', '/unapproved')
+                self.send_header('Content-Length', '0')
+                self.end_headers()
+        server = HTTPServer(('127.0.0.1', 0), Handler)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        with patch.dict(os.environ, {'OTEL_EXPORTER_OTLP_METRICS_ENDPOINT':
+                f'http://127.0.0.1:{server.server_port}/v1/metrics'}):
+            exporter = telemetry._exporter()
+            self.addCleanup(exporter.shutdown)
+            for large in (False, True):
+                reader = InMemoryMetricReader()
+                provider = MeterProvider(metric_readers=[reader], shutdown_on_exit=False,
+                    resource=Resource({'service.name': 'x' * 70000 if large else 'test'}))
+                self.addCleanup(provider.shutdown)
+                provider.get_meter('test').create_counter('bounded').add(1)
+                with self.assertLogs('opentelemetry.exporter', level='ERROR'):
+                    result = exporter.export(reader.get_metrics_data())
+                self.assertEqual(result, MetricExportResult.FAILURE)
+            self.assertEqual(len(observed), 1)
+            self.assertEqual(observed[0][0], '/v1/metrics')
+            self.assertLess(observed[0][1], 65536)
+
     def test_official_http_exporter_sends_only_explicit_headers_and_safe_resource(self):
         from opentelemetry.proto.collector.metrics.v1.metrics_service_pb2 import ExportMetricsServiceRequest
         observed = []
