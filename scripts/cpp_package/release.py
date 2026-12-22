@@ -132,7 +132,10 @@ def _verify(wheel, commit, version='0.8.0'):
         require(not binaries if portable else bool(binaries), 'binary_platform_mismatch')
         if portable:
             require(not (set(names) & ROOT_NATIVE), 'unexpected_portable_root_module')
-            require(set(payload) == set(control_sources(ROOT)), 'incomplete_portable_payload')
+            portable_sources = control_sources(ROOT)
+            require(set(payload) == set(portable_sources), 'incomplete_portable_payload')
+            require(all(payload[name] == sha(portable_sources[name]) for name in generated_python),
+                    'portable_stub_mismatch')
         if not portable:
             build = json_member('akavion_runtime/cpp-build.json')
             require(build.get('wheel_tag') == tag and build.get('sha256') == sha(archive.read(native)),

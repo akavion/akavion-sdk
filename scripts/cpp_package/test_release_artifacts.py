@@ -115,7 +115,8 @@ class Artifacts(unittest.TestCase):
         cases = {'extra':'unreceipted_payload', 'pth':'forbidden_payload',
                  'purity':'wheel_purity_mismatch','direct_url':'public_direct_url_dependency',
                  'body':'missing_long_description','readme':'readme_source_mismatch',
-                 'missing_module':'incomplete_portable_payload', 'readable':'readable_source_mismatch'}
+                 'missing_module':'incomplete_portable_payload', 'readable':'readable_source_mismatch',
+                 'stub':'portable_stub_mismatch'}
         for case,code in cases.items():
             wheel = self.wheel(); files = self.members(wheel)
             if case == 'extra':files['akavion/extra.py'] = b'undesired'
@@ -126,7 +127,8 @@ class Artifacts(unittest.TestCase):
             elif case == 'readme':files[info+'METADATA'] += b'changed description'
             elif case == 'missing_module':del files['akavion/_auth_cli.py']
             elif case == 'readable':files['akavion/_auth_cli.py'] += b'\n# changed source\n'
-            self.repack(wheel,files,rebind=case in ('missing_module','readable'))
+            elif case == 'stub':files['akavion/__init__.py'] += b'\n# changed generated stub\n'
+            self.repack(wheel,files,rebind=case in ('missing_module','readable','stub'))
             with self.subTest(case=case), self.assertRaisesRegex(ValueError,code):verify(wheel,COMMIT)
 
     def test_native_receipts_architecture_and_completeness(self):
