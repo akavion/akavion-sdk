@@ -68,3 +68,7 @@ lock = { name = "dev-heavy", if_pool = true }
 [tasks."cpp:package:portable-test"]
 description = "Run portable SDK tests on selected interpreter"
 run = "python scripts/cpp_package/portable_test.py"
+
+[tasks."release:verify"]
+description = "Verify exact release wheel metadata and bytes; never uploads"
+run = "python scripts/cpp_package/release.py"

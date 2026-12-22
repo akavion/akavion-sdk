@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Prepare exact portable/native artifact manifests and offline release validation.
+- Bind public README/license metadata and restored tool dependency locks to release inputs.
+
 - Extract the customer SDK into the standalone `akavion/akavion-sdk` repository.
 - Run local optimized strategies without platform sign-in or access verification.
 - Default `@akavion.optimize` and `@akavion.optimize()` to all four exact schedule

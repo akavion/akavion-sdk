@@ -17,7 +17,7 @@ import sys
 import sysconfig
 import tomllib
 from elf import runtime_path
-from distribution import control_sources, python_sources, source_receipt, write_wheel
+from distribution import control_sources, python_sources, source_receipt, write_wheel, TOOL_INPUTS
 from manylinux import PUBLIC_TAG, audit_customer_strings, audit_public_elf
 from compiled import READABLE_MODULES, VERL_HELPER, build_bridges, render_verl_bridge
 
@@ -278,6 +278,7 @@ def main():
     inputs={'sources':{str(f.relative_to(ROOT)):sha(f) for f in sources},
             'python_sources':{str(f.relative_to(ROOT/'python')):sha(f) for f in py},'compiler_sha256':sha(compiler),
             'build_sources':{str(f.relative_to(ROOT)):sha(f) for f in [
+                *(ROOT/name for name in TOOL_INPUTS),
                 ROOT/'scripts/cpp_package/build.py', ROOT/'scripts/cpp_package/elf.py',
                 ROOT/'scripts/cpp_package/distribution.py',
                 ROOT/'scripts/cpp_package/manylinux.py', ROOT/'scripts/cpp_package/compiled.py',

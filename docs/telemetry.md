@@ -22,6 +22,69 @@ The two consent flags are independent. GPU accounting needs the minimum
 `lifecycle,accounting` categories; aggregate token consumption also needs usage
 consent. The CLI saves scoped credentials and consent in private local files.
 Local logout removes saved credentials; pending accounting records are retained.
+It does not revoke the issued dashboard credential. Revoke that credential in
+dashboard settings when needed. Logout is not a universal telemetry-off switch:
+an independently configured collector and environment consent can remain active.
+
+## Turn telemetry on or off
+
+Set these variables in the shell or job environment that launches training.
+Fresh installations with no saved or explicit consent export no telemetry.
+Previously saved consent remains active when environment controls are unset.
+
+**Disable all new SDK telemetry recording and export:**
+
+```sh
+export AKAVION_TELEMETRY_ENABLED=false
+```
+
+Alternatively, `export OTEL_SDK_DISABLED=true` disables both OpenTelemetry and
+durable Akavion accounting/replay in that process. Existing records are retained;
+these switches do not delete data already sent or cancel an HTTP request that
+has already started. Neither switch disables local optimization.
+Local optimization can still write its execution artifacts in the selected run
+directory; these are separate from telemetry exports.
+
+**Enable dashboard GPU and aggregate inference reporting:**
+
+```sh
+export AKAVION_TELEMETRY_ENABLED=true
+export OTEL_SDK_DISABLED=false
+export AKAVION_TELEMETRY_CATEGORIES=lifecycle,accounting
+export AKAVION_USAGE_ENABLED=true
+akavion auth login --gpu-accounting --usage
+```
+
+The browser flow obtains the dashboard credential automatically. An explicitly
+configured consent file still restricts these environment settings: update the
+file or remove its explicit override deliberately if you intend to grant consent.
+
+**Disable token counters while retaining consented GPU/lifecycle reporting:**
+
+```sh
+export AKAVION_USAGE_ENABLED=false
+```
+
+**Disable only the SDK-owned collector export:**
+
+```sh
+export OTEL_METRICS_EXPORTER=none
+```
+
+This last setting leaves consented dashboard accounting enabled. It does not
+reconfigure an application-owned provider supplied through `telemetry.configure`.
+
+For collector export, install the optional `otlp` extra and additionally set a
+destination, for example:
+
+```sh
+export OTEL_METRICS_EXPORTER=otlp
+export OTEL_EXPORTER_OTLP_METRICS_ENDPOINT=https://collector.example.com/v1/metrics
+export OTEL_EXPORTER_OTLP_METRICS_PROTOCOL=http/protobuf
+```
+
+An Akavion account is unnecessary for a separately configured collector, but
+explicit consent is still required. Credentials are needed for dashboard upload.
 
 ## Environment configuration
 
@@ -37,7 +100,7 @@ Local logout removes saved credentials; pending accounting records are retained.
 | `AKAVION_USAGE_CONSENT_FILE` | Optional explicit inference-usage consent file |
 | `OTEL_SDK_DISABLED` | Disables OpenTelemetry **and durable Akavion GPU/token accounting collection and replay** |
 | `OTEL_SERVICE_NAME` | Explicit metrics service name |
-| `OTEL_METRICS_EXPORTER` | Metrics exporter selection; `none` disables OTLP export |
+| `OTEL_METRICS_EXPORTER` | `otlp` or `none`; `none` disables SDK-owned OTLP export, not dashboard accounting |
 | `OTEL_EXPORTER_OTLP_ENDPOINT` | OTLP collector base endpoint |
 | `OTEL_EXPORTER_OTLP_METRICS_ENDPOINT` | Metrics-specific endpoint |
 | `OTEL_EXPORTER_OTLP_PROTOCOL` / `OTEL_EXPORTER_OTLP_METRICS_PROTOCOL` | OTLP transport configuration |
@@ -51,7 +114,9 @@ saved-profile/file consent. Environment-only opt-in is supported. If a consent
 file is configured, environment settings can restrict it; they cannot restore
 consent removed from or withdrawn through that file. Empty or malformed controls
 fail closed rather than granting broader exports. Enabling the master switch
-alone grants no categories.
+alone grants no categories. An unset master switch permits explicit category
+consent; setting it to `true` is only necessary to clear an earlier explicit
+`false` override.
 
 The endpoint/organization/token-file connection variables replace the whole
 saved connection when any one is present. They are never partially combined
@@ -75,6 +140,12 @@ Supported inference counters are `input_tokens`, `output_tokens`, `prefill_token
 unknown values remain absent. Cache and reasoning counts are subsets of the
 input/output counts and must not be added a second time.
 
+These counters describe inference consumption, not repeated training visits to
+the same tokens. The earlier verified engine observations supplied input,
+output, prefill, cache-read and request counts. The other supported fields were
+absent for those observations; a field's presence in the schema does not mean
+every framework measures it.
+
 GPU process-interval accounting is a lower bound on device usage, separate from
 provider-allocated GPU-hours. Supported producers deduplicate workers and retain
 the original accounting intervals. No model text or tensors enter telemetry.
@@ -85,8 +156,32 @@ random UUID4 `service.instance.id`, so independent exporters do not overwrite
 one another's cumulative streams. This identity contains no hostname, PID,
 account, customer or run identifier. Instrument labels remain bounded to framework
 and lifecycle phase; application-injected resources remain application-controlled.
-The durable accounting identity and
-exact backend totals retain their own event protocol.
+The durable accounting identity and exact backend totals retain their own event
+protocol. Its authenticated upload includes attribution and deduplication data
+that the SDK-owned OTLP metrics do not carry:
+
+| Destination | Collected fields |
+| --- | --- |
+| Both paths | Observed aggregate inference counts, run start/end observations and GPU process-time measurements |
+| SDK-owned OTLP metrics | Framework label; start/end phase for run counts; instrumentation scope/version; service name and random service-instance ID |
+| Dashboard registration/lifecycle | Run/emitter IDs, schema and SDK/adapter/runtime versions, framework, coverage/mode, world size, configured horizon/reporting interval, consent categories, timestamps/sequences, completed-step count and terminal status; allowlisted strategy/fallback/failure attribution where applicable |
+| Dashboard GPU accounting | GPU model/count, rounded memory size in GiB, run-local keyed GPU identifiers and original process interval timestamps; the physical GPU UUID is used locally to derive the key and is not exported |
+| Dashboard inference accounting | Event/run/emitter IDs, source framework, original observation timestamp, counters and the explicit usage-consent assertion |
+| Dashboard delivery diagnostics | Published-through sequence, writer state, dropped-record counts, append failures, durability uncertainty and health-write failures used to detect incomplete delivery |
+
+The organization is part of the authenticated dashboard destination. Prompts,
+completions, token IDs, logits, tensors, weights, checkpoints and raw exception
+text are never exported. The CLI flags and environment category selector shown
+above enable GPU/lifecycle accounting and optional aggregate inference counts;
+they cannot enable training scalars, progress or evaluation reporting.
+
+Advanced hosted-strategy integrations can explicitly grant additional categories
+(`planning`, `progress`, `heartbeat`, `metrics`, `evals`) through a handwritten
+consent file. With the corresponding category and declared `metric_ids`/`eval_ids`
+where required, that path can export allowlisted or declared scalar metrics,
+progress counts such as samples/tokens and phase durations, and explicit
+evaluation observations. These optional categories are not granted by browser
+login or the environment-only setup above.
 
 ## Retention and withdrawal
 
@@ -94,6 +189,15 @@ Consent is rechecked when recording and replaying. Disable controls prevent new
 exports without deleting unsent records. Shared consent files support withdrawal
 across workers; environment changes affect the process where they are made and
 new workers, not an already running remote worker's environment snapshot.
+Exporting a variable in another terminal therefore does not change an existing
+training process. Configure it before launch, or use the shared consent files for
+withdrawal while workers are running. A worker's explicit disable or narrower
+categories cannot be broadened by the coordinator's environment merge.
+
+Re-enabling categories after starting a run without telemetry does not install
+observers retroactively. Begin a new run with the intended settings. Restoring
+consent for an existing retained outbox permits authorized replay under its
+original run identity.
 
 Use `akavion flush --all` to replay retained dashboard accounting after restoring
 valid credentials and consent. Replays keep the original destination and run/event
@@ -107,6 +211,8 @@ before creating a run. Akavion does not replace the global provider or shut down
 an injected provider. Its consent gates stop new measurements; the application
 controls exporting or retaining data it already received. Owned OTLP exporters
 recheck consent at export time as well.
+An application-owned provider can add its own resources or trace exemplars
+according to the application's configuration; Akavion does not rewrite them.
 
 OTLP metrics are best-effort observability. Connectivity loss can lose collector
 measurements; durable Akavion accounting remains available for authenticated

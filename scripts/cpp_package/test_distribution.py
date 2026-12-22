@@ -14,7 +14,7 @@ import unittest
 import venv
 import zipfile
 
-from .distribution import control_sources, python_sources, source_receipt, write_wheel
+from .distribution import TOOL_INPUTS, control_sources, python_sources, source_receipt, write_wheel
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -47,7 +47,8 @@ class DistributionTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temporary:
             fixture = Path(temporary)
             subprocess.run(['git', 'init', '-q', str(fixture)], check=True)
-            inputs = ('scripts/cpp_package/build.py', 'scripts/cpp_package/distribution.py', 'python/pyproject.toml')
+            inputs = ('scripts/cpp_package/build.py', 'scripts/cpp_package/distribution.py',
+                      'python/pyproject.toml', 'pyproject.toml', 'README.md', 'LICENSE', 'NOTICE', *TOOL_INPUTS)
             for name in inputs:
                 path = fixture / name
                 path.parent.mkdir(parents=True, exist_ok=True)
@@ -59,10 +60,17 @@ class DistributionTests(unittest.TestCase):
             receipt = source_receipt(fixture, files, release=True)
             self.assertFalse(receipt['development'])
             self.assertTrue(receipt['release_checked'])
+            self.assertEqual(set(receipt['input_sha256']), set(inputs))
             self.assertEqual(receipt['payload_sha256']['akavion/__init__.py'], hashlib.sha256(b'captured').hexdigest())
             wheel = write_wheel(fixture, files, '0.8.0', 'py3-none-any', pure=True, receipt=receipt)
             with zipfile.ZipFile(wheel) as archive:
                 self.assertEqual(json.loads(archive.read('akavion-0.8.0.dist-info/source-receipt.json')), receipt)
+            for metadata_input in ('README.md', 'LICENSE', 'NOTICE', 'pyproject.toml', *TOOL_INPUTS):
+                path = fixture / metadata_input
+                path.write_text('changed metadata')
+                with self.assertRaisesRegex(ValueError, 'release_requires_committed'):
+                    source_receipt(fixture, files, release=True)
+                path.write_text('fixture')
             (fixture / inputs[0]).write_text('modified')
             self.assertTrue(source_receipt(fixture, files)['development'])
             with self.assertRaisesRegex(ValueError, 'release_requires_committed'):
@@ -89,6 +97,8 @@ class DistributionTests(unittest.TestCase):
                 parsed = email.message_from_string(metadata)
                 self.assertEqual(parsed['Metadata-Version'], '2.4')
                 self.assertEqual(parsed.get_all('License-File'), ['LICENSE', 'NOTICE'])
+                self.assertEqual(parsed['Description-Content-Type'], 'text/markdown; charset=UTF-8')
+                self.assertEqual(metadata.split('\n\n', 1)[1], (ROOT / 'README.md').read_bytes().decode('utf-8'))
                 self.assertIn('akavion-0.8.0.dist-info/licenses/LICENSE', names)
                 self.assertIn('akavion-0.8.0.dist-info/licenses/NOTICE', names)
                 self.assertIn('Requires-Python: >=3.11,<3.15', metadata)
