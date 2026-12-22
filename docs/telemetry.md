@@ -176,12 +176,14 @@ above enable GPU/lifecycle accounting and optional aggregate inference counts;
 they cannot enable training scalars, progress or evaluation reporting.
 
 Advanced hosted-strategy integrations can explicitly grant additional categories
-(`planning`, `progress`, `heartbeat`, `metrics`, `evals`) through a handwritten
+(`planning`, `progress`, `metrics`, `evals`) through a handwritten
 consent file. With the corresponding category and declared `metric_ids`/`eval_ids`
 where required, that path can export allowlisted or declared scalar metrics,
 progress counts such as samples/tokens and phase durations, and explicit
 evaluation observations. These optional categories are not granted by browser
 login or the environment-only setup above.
+Heartbeat events belong to the `progress` category; `heartbeat` is not a valid
+consent category.
 
 ## Retention and withdrawal
 

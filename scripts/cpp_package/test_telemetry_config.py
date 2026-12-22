@@ -283,6 +283,21 @@ class Metrics(Consent):
                     finalizer.join(1)
                     run.wait(deadline)
 
+    def test_heartbeat_is_an_event_not_a_consent_category(self):
+        os.environ.pop('AKAVION_TELEMETRY_CATEGORIES')
+        path = self.root / 'consent-vocabulary'
+        os.environ['AKAVION_CONSENT_FILE'] = str(path)
+        valid = ['planning', 'lifecycle', 'accounting', 'progress', 'metrics', 'evals']
+        for categories in (valid, ['heartbeat'], ['lifecycle', 'accounting', 'heartbeat']):
+            path.write_text(json.dumps({'schema': 'akavion.telemetry-consent.v1', 'categories': categories}))
+            path.chmod(0o600)
+            if categories == valid:
+                self.assertEqual(config.categories(strict=True), set(valid))
+            else:
+                with self.assertRaisesRegex(ValueError, 'invalid_consent'):
+                    config.categories(strict=True)
+                self.assertFalse(config.categories())
+
     def test_native_and_stdlib_consent_corpus_when_native_available(self):
         from akavion_runtime import native
         from akavion_runtime.status import Refusal
@@ -295,7 +310,9 @@ class Metrics(Consent):
         os.environ['AKAVION_CONSENT_FILE'] = str(path)
         cases = [dict(schema='akavion.telemetry-consent.v1', categories=value)
                  for value in ([], ['lifecycle'], ['lifecycle','accounting'],
-                               ['planning','progress','heartbeat','metrics','evals'],
+                               ['planning','progress','metrics','evals'],
+                               ['planning','lifecycle','accounting','progress','metrics','evals'],
+                               ['heartbeat'], ['lifecycle','accounting','heartbeat'],
                                ['accounting','accounting'], ['prompt'], [True])]
         cases += [{}, dict(schema='bad',categories=[])]
         for value in cases:

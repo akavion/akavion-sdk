@@ -10,7 +10,7 @@ OTEL_CONTROLS = ('OTEL_SDK_DISABLED', 'OTEL_SERVICE_NAME', 'OTEL_METRICS_EXPORTE
     'OTEL_EXPORTER_OTLP_COMPRESSION', 'OTEL_EXPORTER_OTLP_METRICS_COMPRESSION',
     'OTEL_EXPORTER_OTLP_HEADERS', 'OTEL_EXPORTER_OTLP_METRICS_HEADERS',
     'OTEL_EXPORTER_OTLP_TIMEOUT', 'OTEL_EXPORTER_OTLP_METRICS_TIMEOUT', 'OTEL_METRIC_EXPORT_INTERVAL')
-_ALLOWED = frozenset(('planning', 'lifecycle', 'accounting', 'progress', 'heartbeat', 'metrics', 'evals'))
+_ALLOWED = frozenset(('planning', 'lifecycle', 'accounting', 'progress', 'metrics', 'evals'))
 
 
 def _boolean_value(value):

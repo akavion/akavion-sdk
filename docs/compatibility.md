@@ -86,8 +86,12 @@ The base API/SDK and optional HTTP exporter permit OpenTelemetry 1.42.1 through
 1.46.2. This preserves the existing telemetry families in the pinned training
 stacks instead of forcing an upgrade. Development and clean-install qualification
 keep the exact 1.46.2 dependency hashes in `requirements/telemetry-hashed.txt`.
+The real HTTP/protobuf, consent, header, redirect and shutdown tests were run on
+1.42.1, 1.45.2 and 1.46.2; each intermediate patch release was not separately
+qualified.
 The SDK uses the public Requests transport boundary for header precedence,
-redirect rejection and request-size limits across exporter implementations.
+redirect rejection and a 65,536-byte limit on the wire body after compression.
+The SDK-owned provider emits a fixed set of counters with bounded labels.
 
 Keep the telemetry family already pinned by your application. If adding the
 `otlp` extra to an environment that pins only the API/SDK, include that SDK pin
