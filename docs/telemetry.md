@@ -42,8 +42,9 @@ Alternatively, `export OTEL_SDK_DISABLED=true` disables both OpenTelemetry and
 durable Akavion accounting/replay in that process. Existing records are retained;
 these switches do not delete data already sent or cancel an HTTP request that
 has already started. Neither switch disables local optimization.
-Local optimization can still write its execution artifacts in the selected run
-directory; these are separate from telemetry exports.
+Local optimization can still write execution artifacts and a disabled-state
+diagnostic (`telemetry-local.json`) in the selected run directory. These local
+files are separate from metric/accounting records and are not exported.
 
 **Enable dashboard GPU and aggregate inference reporting:**
 

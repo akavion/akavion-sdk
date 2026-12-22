@@ -176,7 +176,11 @@ class Observation(unittest.TestCase):
             self.assertFalse(monitor.metadata()['enabled'])
             self.assertFalse(monitor.metadata()['usage_enabled'])
             self.assertIsNone(monitor.setup_error)
-            self.assertEqual(list(directory.iterdir()), [])
+            self.assertEqual({path.name for path in directory.iterdir()}, {'telemetry-local.json'})
+            diagnostic = json.loads((directory / 'telemetry-local.json').read_bytes())
+            disabled = dict(enabled=False, usage_enabled=False, run_id=None,
+                            usage_records=0, bound_gpus=0, errors=0)
+            self.assertEqual({key: diagnostic[key] for key in disabled}, disabled)
         with self.folder(['accounting', 'lifecycle']) as directory:
             monitor = LocalMonitor(directory, 'baseline', 15)
             monitor.start('trl_grpo', 1, world_size=2)
