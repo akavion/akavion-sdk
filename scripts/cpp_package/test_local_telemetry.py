@@ -148,7 +148,7 @@ class Observation(unittest.TestCase):
                     self.assertNotIn('private', json.dumps(rows))
                     self.assertEqual(json.loads((directory / 'outbox-health.json').read_bytes())['writer'], 'closed')
 
-    def test_failures_stops_bounds_and_bad_consent_do_not_grant_optimization(self):
+    def test_failure_bounds_and_bad_consent_limit_reporting(self):
         for error, status, code in [
             (RuntimeError('customer secret'), 'failed', 'exception_python'),
             (KeyboardInterrupt(), 'stopped', 'signal'),
@@ -167,11 +167,16 @@ class Observation(unittest.TestCase):
                 self.assertEqual(next(x for x in rows if x['kind'] == 'failure')['body']['code'], code)
                 self.assertNotIn('customer secret', json.dumps(rows))
         with self.folder(['not-a-category']) as directory:
-            monitor = LocalMonitor(directory, 'baseline', 15)
-            monitor.start('trl_grpo', 1)
-            monitor.finish()
-            self.assertEqual(monitor.setup_error, 'monitor_setup_failed')
-            self.assertFalse((directory / 'registration.json').exists())
+            with patch('akavion._local_telemetry.Client.environment') as connection:
+                monitor = LocalMonitor(directory, 'baseline', 15)
+                monitor.start('trl_grpo', 1)
+                monitor.finish()
+                connection.assert_not_called()
+            self.assertIsNone(monitor.telemetry)
+            self.assertFalse(monitor.metadata()['enabled'])
+            self.assertFalse(monitor.metadata()['usage_enabled'])
+            self.assertIsNone(monitor.setup_error)
+            self.assertEqual(list(directory.iterdir()), [])
         with self.folder(['accounting', 'lifecycle']) as directory:
             monitor = LocalMonitor(directory, 'baseline', 15)
             monitor.start('trl_grpo', 1, world_size=2)
