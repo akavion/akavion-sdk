@@ -10,12 +10,16 @@ import json
 from pathlib import Path, PurePosixPath
 import re
 import stat
+import subprocess
+import tomllib
 import zipfile
 
 if __package__:
-    from .distribution import PUBLIC_MODULES, control_sources
+    from .distribution import PUBLIC_MODULES, TOOL_INPUTS, control_sources
+    from .compiled import READABLE_MODULES
 else:
-    from distribution import PUBLIC_MODULES, control_sources
+    from distribution import PUBLIC_MODULES, TOOL_INPUTS, control_sources
+    from compiled import READABLE_MODULES
 
 TAGS = {'py3-none-any', 'cp312-cp312-manylinux_2_39_x86_64'}
 MAX_EXPANDED = 512 << 20
@@ -31,6 +35,36 @@ def require(condition, code):
 
 def sha(raw):
     return hashlib.sha256(raw).hexdigest()
+
+
+def verify_source_inputs(inputs, commit):
+    """Verify receipt claims against repository objects, independent of checkout HEAD."""
+    required = set(TOOL_INPUTS) | {'README.md', 'LICENSE', 'NOTICE', 'pyproject.toml',
+                                'python/pyproject.toml', 'scripts/cpp_package/build.py',
+                                'scripts/cpp_package/distribution.py'}
+    require(type(inputs) is dict and required <= set(inputs) and len(inputs) <= 4096,
+            'invalid_source_inputs')
+    for name, digest in inputs.items():
+        require(type(name) is str and 0 < len(name) <= 512
+                and '\n' not in name and '\r' not in name and '\0' not in name
+                and not PurePosixPath(name).is_absolute() and '..' not in PurePosixPath(name).parts
+                and str(PurePosixPath(name)) == name and '\\' not in name
+                and type(digest) is str and re.fullmatch('[a-f0-9]{64}', digest), 'invalid_source_inputs')
+    object_type = subprocess.run(['git', '-C', str(ROOT), 'cat-file', '-t', commit], capture_output=True)
+    require(object_type.returncode == 0 and object_type.stdout == b'commit\n', 'source_commit_unavailable')
+    query = ''.join(commit + ':' + name + '\n' for name in inputs).encode()
+    result = subprocess.run(['git', '-C', str(ROOT), 'cat-file', '--batch'], input=query, capture_output=True)
+    require(result.returncode == 0, 'source_commit_unavailable')
+    stream = io.BytesIO(result.stdout)
+    blobs = {}
+    for name, digest in inputs.items():
+        header = stream.readline().split()
+        require(len(header) == 3 and header[1] == b'blob' and header[2].isdigit(), 'source_input_missing')
+        raw = stream.read(int(header[2]))
+        require(stream.read(1) == b'\n' and sha(raw) == digest, 'source_input_commit_mismatch')
+        blobs[name] = raw
+    require(not stream.read(1), 'invalid_source_object_response')
+    return blobs
 
 
 def _verify(wheel, commit, version='0.8.0'):
@@ -79,16 +113,16 @@ def _verify(wheel, commit, version='0.8.0'):
         raw_metadata = archive.read(info + '/METADATA')
         metadata = BytesParser(policy=policy.default).parsebytes(raw_metadata)
         for key, expected in (('Metadata-Version', '2.4'), ('Name', 'akavion'), ('Version', version),
+                              ('Summary', 'Akavion SDK and command line'),
                               ('License-Expression', 'Apache-2.0'), ('Requires-Python', '>=3.11,<3.15')):
             require(metadata.get_all(key) == [expected], 'metadata_identity_mismatch')
-        require(metadata['Description-Content-Type'] == 'text/markdown; charset=UTF-8'
+        require(metadata.get_all('Project-URL') == [
+            'Homepage, https://github.com/akavion/akavion-sdk',
+            'Documentation, https://github.com/akavion/akavion-sdk/tree/main/docs',
+            'Issues, https://github.com/akavion/akavion-sdk/issues'], 'metadata_identity_mismatch')
+        require(metadata.get_all('Description-Content-Type') == ['text/markdown; charset=UTF-8']
                 and len(raw_metadata.partition(b'\n\n')[2]) > 100, 'missing_long_description')
         dependencies = metadata.get_all('Requires-Dist') or []
-        require('opentelemetry-api==1.46.2' in dependencies and 'opentelemetry-sdk==1.46.2' in dependencies,
-                'missing_telemetry_dependency')
-        require('otlp' in (metadata.get_all('Provides-Extra') or [])
-                and any('opentelemetry-exporter-otlp-proto-http==1.46.2' in dep for dep in dependencies),
-                'missing_otlp_extra')
         require(not any('@' in dep or '://' in dep for dep in dependencies), 'public_direct_url_dependency')
         require(metadata.get_all('License-File') == ['LICENSE', 'NOTICE'], 'license_metadata_mismatch')
         def json_member(name):
@@ -105,6 +139,12 @@ def _verify(wheel, commit, version='0.8.0'):
                 'unqualified_source_receipt')
         inputs = receipt.get('input_sha256', {})
         require(type(inputs) is dict, 'invalid_source_inputs')
+        input_blobs = verify_source_inputs(inputs, commit)
+        project = tomllib.loads(input_blobs['python/pyproject.toml'].decode('utf-8'))['project']
+        expected_dependencies = list(project['dependencies']) + [requirement + ' ; extra == "otlp"'
+                                   for requirement in project['optional-dependencies']['otlp']]
+        require(dependencies == expected_dependencies and metadata.get_all('Provides-Extra') == ['otlp'],
+                'public_dependency_contract_mismatch')
         for name in ('LICENSE', 'NOTICE'):
             require(inputs.get(name) == sha(archive.read(info + '/licenses/' + name)), 'license_source_mismatch')
         require(all(name in inputs for name in ('README.md', 'pyproject.toml', 'python/pyproject.toml')),
@@ -126,6 +166,10 @@ def _verify(wheel, commit, version='0.8.0'):
             if name.endswith('.py') and name.startswith(('akavion/', 'akavion_runtime/')) and name not in generated_python:
                 require(inputs.get('python/' + name) == sha(archive.read(name)), 'readable_source_mismatch')
         require('Root-Is-Purelib: ' + str(portable).lower() + '\n' in header, 'wheel_purity_mismatch')
+        require(header == 'Wheel-Version: 1.0\nGenerator: akavion-cmake\nRoot-Is-Purelib: '
+                + str(portable).lower() + '\nTag: ' + tag + '\n', 'wheel_header_mismatch')
+        require(archive.read(info + '/entry_points.txt') == b'[console_scripts]\nakavion = akavion.__main__:main\n',
+                'entry_points_mismatch')
         native = 'akavion_runtime/_native.so'
         require((native not in names) if portable else native in names, 'native_payload_mismatch')
         binaries = [name for name in names if name.endswith(('.so', '.dll', '.dylib'))]
@@ -146,13 +190,14 @@ def _verify(wheel, commit, version='0.8.0'):
             compiled_entries = compiled['entries']
             require(type(compiled_entries) is dict, 'invalid_compiled_manifest')
             readable = set(PUBLIC_MODULES) & set(payload)
+            require(readable == set(PUBLIC_MODULES) & READABLE_MODULES, 'native_readable_split_mismatch')
             require(set(compiled_entries) == (set(PUBLIC_MODULES) - readable) |
                     {'_akavion_verl_cpp.so','_akavion_verl_bridge_impl.py'}, 'incomplete_native_payload')
             for logical, record in compiled_entries.items():
                 require(type(record) is dict and set(record) == {'path','sha256'}
                         and type(record['path']) is str and type(record['sha256']) is str, 'invalid_compiled_manifest')
                 expected_prefix = logical[:-3]
-                require(record['path'].startswith(expected_prefix + '.') and record['path'].endswith('.so'), 'invalid_compiled_path')
+                require(record['path'] == expected_prefix + '.cpython-312-x86_64-linux-gnu.so', 'invalid_compiled_path')
                 require(record['path'] in names and sha(archive.read(record['path'])) == record['sha256'],
                         'compiled_bridge_mismatch')
             allowed_payload = readable | {record['path'] for record in compiled_entries.values()} | {

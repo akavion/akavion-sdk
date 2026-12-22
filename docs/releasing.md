@@ -52,6 +52,13 @@ artifact filenames, hashes and sizes. A duplicate, missing, development or
 mixed-source artifact is refused. `--portable-only` is a diagnostic mode and
 explicitly produces an incomplete artifact set.
 
+Run verification from the Git repository with the recorded source commit's
+objects available. Every receipt input hash is checked against that commit's
+blob; a receipt's own claim of a commit is insufficient. Release builds must use
+those exact source bytes, including line endings. A later documentation commit
+does not require rebuilding unchanged release inputs, provided the verifier can
+still read the recorded commit's objects.
+
 The manifest is an integrity check, not runtime or GPU qualification. Install the
 exact wheels into fresh environments; run `pip check`, CLI/authentication,
 installed native contracts and supported framework recipes. Check default and
