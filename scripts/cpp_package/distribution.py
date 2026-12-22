@@ -5,6 +5,7 @@ import hashlib
 import io
 import json
 import subprocess
+import tomllib
 from pathlib import Path
 import zipfile
 
@@ -143,6 +144,8 @@ if __name__ == '__main__':
 
 
 def write_wheel(out, files, version, tag, *, pure, extras=None, receipt=None):
+    root = Path(__file__).resolve().parents[2]
+    project = tomllib.loads((root / 'python/pyproject.toml').read_text(encoding='utf-8'))['project']
     info = 'akavion-' + version + '.dist-info'
     # Public wheels share package compatibility; cp312 still pins the native ABI.
     python_requirement = '>=3.11,<3.15' if pure or version == '0.8.0' else '>=3.12,<3.13'
@@ -153,16 +156,15 @@ def write_wheel(out, files, version, tag, *, pure, extras=None, receipt=None):
                  'License-File: LICENSE\nLicense-File: NOTICE\n'
                  'Project-URL: Homepage, https://github.com/akavion/akavion-sdk\n'
                  'Project-URL: Documentation, https://github.com/akavion/akavion-sdk/tree/main/docs\n'
-                 'Project-URL: Issues, https://github.com/akavion/akavion-sdk/issues\n'
-                 'Requires-Dist: opentelemetry-api==1.46.2\n'
-                 'Requires-Dist: opentelemetry-sdk==1.46.2\n')
-    extras = {**(extras or {}), 'otlp': ['opentelemetry-exporter-otlp-proto-http==1.46.2']}
+                 'Project-URL: Issues, https://github.com/akavion/akavion-sdk/issues\n')
+    for requirement in project['dependencies']:
+        metadata += 'Requires-Dist: ' + requirement + '\n'
+    extras = {**(extras or {}), 'otlp': project['optional-dependencies']['otlp']}
     for extra, requirements in extras.items():
         metadata += 'Provides-Extra: ' + extra + '\n'
         for requirement in requirements:
             metadata += 'Requires-Dist: ' + requirement + ' ; extra == "' + extra + '"\n'
     files = dict(files)
-    root = Path(__file__).resolve().parents[2]
     metadata += 'Description-Content-Type: text/markdown; charset=UTF-8\n\n' + (root / 'README.md').read_bytes().decode('utf-8')
     for license_file in ('LICENSE', 'NOTICE'):
         files[info + '/licenses/' + license_file] = (root / license_file).read_bytes()

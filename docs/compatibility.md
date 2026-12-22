@@ -82,9 +82,22 @@ weight and scheduler updates remain part of the customer's training algorithm.
 
 ## Telemetry dependency compatibility
 
-The base package pins OpenTelemetry API and SDK to version 1.46.2. This is a
-compatibility contract for the reviewed exporter transport behavior; an
-environment locked to another OpenTelemetry version may need a separate virtual
-environment. Installation is not conflict-free for every pre-existing package
-lock. The optional HTTP exporter is pinned to the same release. Akavion does
-not upgrade framework or compiler pins to accommodate a telemetry conflict.
+The base API/SDK and optional HTTP exporter permit OpenTelemetry 1.42.1 through
+1.46.2. This preserves the existing telemetry families in the pinned training
+stacks instead of forcing an upgrade. Development and clean-install qualification
+keep the exact 1.46.2 dependency hashes in `requirements/telemetry-hashed.txt`.
+The SDK uses the public Requests transport boundary for header precedence,
+redirect rejection and request-size limits across exporter implementations.
+
+Keep the telemetry family already pinned by your application. If adding the
+`otlp` extra to an environment that pins only the API/SDK, include that SDK pin
+in the installation command so pip selects a matching exporter, for example:
+
+```sh
+python -m pip install 'akavion[otlp]' 'opentelemetry-sdk==1.42.1'
+python -m pip check
+```
+
+Installation cannot resolve every pre-existing package lock. Akavion does not
+change framework, compiler or application-exporter pins to accommodate conflicts;
+use a separate environment when the required versions do not overlap.
