@@ -226,23 +226,45 @@ class OwnerInbox:
                     observed.add(marker.name)
         self._observed_markers = observed
         dbpath = self.directory/'identities.sqlite3'
-        for suffix in ('','-wal','-shm'):
-            candidate = Path(str(dbpath)+suffix)
-            if candidate.is_symlink(): raise ValueError('invalid_owner_ledger')
-            if candidate.exists():
-                info = candidate.stat()
-                if not stat.S_ISREG(info.st_mode) or info.st_uid != os.geteuid() or info.st_mode & 0o077:
-                    raise ValueError('invalid_owner_ledger')
         with registration_lock(self.directory):
-            connection = sqlite3.connect(dbpath,timeout=5)
-            dbpath.chmod(0o600)
-            connection.execute('PRAGMA journal_mode=WAL')
-            connection.execute('PRAGMA synchronous=FULL')
-            connection.execute('CREATE TABLE IF NOT EXISTS seen (identity TEXT PRIMARY KEY)')
-            connection.execute('CREATE TABLE IF NOT EXISTS prepared (name TEXT PRIMARY KEY, payload TEXT NOT NULL)')
-            connection.execute('CREATE TABLE IF NOT EXISTS aggregate_groups (id TEXT PRIMARY KEY,payload TEXT NOT NULL,state TEXT NOT NULL)')
-            connection.execute('CREATE TABLE IF NOT EXISTS aggregate_members (name TEXT PRIMARY KEY,group_id TEXT NOT NULL)')
-            connection.commit()
+            # SQLite's default creation permissions depend on the caller's
+            # umask. Validate while holding the same setup lock as competing
+            # drainers, then create the database privately before SQLite opens
+            # it. No drainer can observe a transient create-then-chmod window.
+            for suffix in ('', '-wal', '-shm'):
+                candidate = Path(str(dbpath) + suffix)
+                try:
+                    info = candidate.lstat()
+                except FileNotFoundError:
+                    # A last SQLite connection may unlink WAL/SHM at close.
+                    # Their absence is benign; actual links or unsafe files
+                    # must still be refused, without following their targets.
+                    continue
+                if (not stat.S_ISREG(info.st_mode) or info.st_uid != os.geteuid()
+                        or info.st_mode & 0o077):
+                    raise ValueError('invalid_owner_ledger')
+            try:
+                descriptor = os.open(dbpath, os.O_RDWR | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+            except FileExistsError:
+                pass
+            else:
+                try:
+                    os.fsync(descriptor)
+                finally:
+                    os.close(descriptor)
+                sync_dir(self.directory)
+            connection = sqlite3.connect(dbpath, timeout=5)
+            try:
+                connection.execute('PRAGMA journal_mode=WAL')
+                connection.execute('PRAGMA synchronous=FULL')
+                connection.execute('CREATE TABLE IF NOT EXISTS seen (identity TEXT PRIMARY KEY)')
+                connection.execute('CREATE TABLE IF NOT EXISTS prepared (name TEXT PRIMARY KEY, payload TEXT NOT NULL)')
+                connection.execute('CREATE TABLE IF NOT EXISTS aggregate_groups (id TEXT PRIMARY KEY,payload TEXT NOT NULL,state TEXT NOT NULL)')
+                connection.execute('CREATE TABLE IF NOT EXISTS aggregate_members (name TEXT PRIMARY KEY,group_id TEXT NOT NULL)')
+                connection.commit()
+            except BaseException:
+                connection.close()
+                raise
         try:
             # One atomic preparation pass. Memory consists of coverage-group
             # totals and at most one bounded file, never all member records.

@@ -1,4 +1,5 @@
 """Owner batching, replay and observation boundaries without an ML dependency."""
+from contextlib import contextmanager
 import json
 import os
 from pathlib import Path
@@ -177,6 +178,96 @@ class OwnerUsage(unittest.TestCase):
         self.assertFalse(failures)
         self.assertEqual(sum(c['requests'] for c in counts.values()),1024)
         self.assertFalse(list(self.inbox.pending.glob('*.json')))
+
+    def test_first_ledger_creation_is_private_before_competing_validation(self):
+        import threading
+        batcher = get_batcher(self.inbox.descriptor)
+        batcher.record({'requests':1}, identity='creation-race')
+        self.assertTrue(batcher.flush())
+        connected, release, competitor_progress = (threading.Event() for _ in range(3))
+        first_connect = owner.sqlite3.connect
+        registration_lock = owner.registration_lock
+        modes, failures, observations = [], [], {}
+        lock = threading.Lock()
+
+        def connect(*args, **kwargs):
+            connection = first_connect(*args, **kwargs)
+            modes.append(Path(args[0]).stat().st_mode & 0o777)
+            if threading.current_thread().name == 'ledger-creator':
+                connected.set()
+                if not release.wait(3):
+                    connection.close()
+                    raise AssertionError('fixture did not release SQLite creation')
+            return connection
+
+        @contextmanager
+        def setup_lock(root):
+            if threading.current_thread().name == 'ledger-competitor':
+                competitor_progress.set()
+            with registration_lock(root):
+                yield
+
+        def accept(counters, **kwargs):
+            with lock:
+                observations[kwargs['observation_id']] = counters
+            return str(uuid4())
+
+        def drain():
+            try:
+                self.inbox.drain(accept)
+            except BaseException as error:
+                failures.append(error)
+            finally:
+                if threading.current_thread().name == 'ledger-competitor':
+                    competitor_progress.set()
+
+        # Deliberately exercise a normal permissive umask. Restore it before
+        # returning, even when a fixture assertion fails. The production code
+        # must create a private file rather than relying on process settings.
+        previous_mask = os.umask(0o022)
+        creator = threading.Thread(target=drain, name='ledger-creator')
+        competitor = threading.Thread(target=drain, name='ledger-competitor')
+        try:
+            with patch.object(owner.sqlite3, 'connect', connect), patch.object(owner, 'registration_lock', setup_lock):
+                creator.start()
+                try:
+                    self.assertTrue(connected.wait(2))
+                    competitor.start()
+                    self.assertTrue(competitor_progress.wait(2))
+                finally:
+                    release.set()
+                    creator.join(5)
+                    if competitor.ident is not None:
+                        competitor.join(5)
+                self.assertFalse(creator.is_alive())
+                self.assertFalse(competitor.is_alive())
+        finally:
+            release.set()
+            os.umask(previous_mask)
+        self.assertFalse(failures)
+        self.assertEqual(modes, [0o600, 0o600])
+        self.assertEqual(sum(item['requests'] for item in observations.values()), 1)
+        self.assertFalse(list(self.inbox.pending.glob('*.json')))
+
+    def test_sqlite_sidecar_unlink_during_setup_is_benign(self):
+        self.collect()
+        original = Path.lstat
+        seen = []
+        def stat_with_checkpoint(path, *args, **kwargs):
+            if path == Path(str(self.inbox.directory / 'identities.sqlite3') + '-wal'):
+                seen.append(path)
+                raise FileNotFoundError('synthetic SQLite checkpoint removed WAL')
+            return original(path, *args, **kwargs)
+        with patch.object(Path, 'lstat', stat_with_checkpoint):
+            self.assertEqual(self.collect(), [])
+        self.assertTrue(seen)
+
+    def test_insecure_sqlite_sidecar_is_refused(self):
+        sidecar = self.inbox.directory / 'identities.sqlite3-shm'
+        sidecar.write_bytes(b'unsafe-fixture')
+        sidecar.chmod(0o644)
+        with self.assertRaisesRegex(ValueError, 'invalid_owner_ledger'):
+            self.collect()
 
     def test_ledger_symlink_is_refused(self):
         (self.inbox.directory/'identities.sqlite3').symlink_to(self.root/'outside')
