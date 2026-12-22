@@ -1,0 +1,111 @@
+# Akavion SDK
+
+**Optimize RL post-training with your existing training loop.**
+
+Akavion provides Python framework integrations and a C++ execution runtime for
+RL post-training. Keep your training function, choose an execution strategy, and
+run locally. An Akavion account is optional for local optimization.
+
+```python
+import akavion
+
+@akavion.optimize()
+def train():
+    # Construct your supported trainer and run your existing training loop.
+    ...
+```
+
+The default requests four exact schedule optimizations: **rescore fusion**,
+**zero-advantage row packing**, **witness elision**, and **fast weight sync**.
+The runtime checks each transformation's preconditions. Incompatible workloads
+refuse rather than silently changing the algorithm or dropping toggles.
+
+## Installation
+
+Package publication is pending. Build and install a wheel from this repository
+using the [development guide](docs/development.md). Once published:
+
+```sh
+python -m pip install akavion
+```
+
+The portable package provides account management and dashboard connectivity.
+Optimized training requires a compatible native wheel and a supported framework
+installation; the portable package alone cannot run training. Installing Akavion
+does not install or replace Torch, CUDA, or your training framework.
+
+## Quickstart
+
+Use a supported framework configuration, then decorate its entry point:
+
+```python
+import akavion
+
+@akavion.optimize(adapter="trl")
+def train():
+    from trl import GRPOTrainer
+    trainer = GRPOTrainer(...)  # Your model, data, and compatible configuration.
+    trainer.train()
+```
+
+All-four execution has stricter requirements than upstream framework defaults.
+For example, a TRL configuration with `use_vllm=False` does not admit fast weight
+sync. See [supported configurations](docs/compatibility.md) before running.
+
+Explicit strategy selection remains available for targeted execution:
+
+```python
+@akavion.optimize(strategy="local/baseline@1", adapter="trl")
+def baseline():
+    ...
+
+@akavion.optimize(strategy="local/composed-exact@1", adapter="trl")
+def rescore_and_pack():
+    ...
+```
+
+You can also supply an explicit four-toggle configuration dictionary or file.
+Local strategies work without signing in. Hosted selection requires platform
+access to resolve and authorize the requested strategy.
+
+## Connect to the dashboard
+
+```sh
+akavion auth login --gpu-accounting --usage
+akavion auth status --verify
+```
+
+Your browser opens the dashboard. Sign in, compare the confirmation code, choose
+an organization, and approve the device. The CLI saves a scoped credential;
+there is no API key to create or copy. Use `--no-browser` on a remote machine.
+
+Reporting is optional and requires explicit consent. Account credentials alone
+do not enable exports. [Telemetry documentation](docs/telemetry.md) describes
+configuration, counters, local retention, and privacy.
+
+## Project status
+
+This repository is the standalone SDK source extraction. Historical binaries and
+GPU results retain their original identities: neither moving the source nor
+changing the default qualifies a new artifact. The extracted release still needs
+its own native/GPU qualification and package publication.
+
+Integrations exist for TRL, veRL, SkyRL, Miles, and Slime. Support is specific to
+framework versions, objectives, models, and topology; presence of an adapter does
+not establish support for every configuration. No general multi-GPU optimization
+or performance guarantee is claimed.
+
+## Documentation and community
+
+- [Development and builds](docs/development.md)
+- [Compatibility and execution guards](docs/compatibility.md)
+- [Telemetry and privacy](docs/telemetry.md)
+- [Contributing](CONTRIBUTING.md)
+- [Security policy](SECURITY.md)
+- [Code of conduct](CODE_OF_CONDUCT.md)
+- [Changelog](CHANGELOG.md)
+
+## License
+
+Akavion-owned SDK source is licensed under [Apache-2.0](LICENSE).
+Third-party components retain their respective licenses; see [NOTICE](NOTICE).

@@ -1,0 +1,12 @@
+Akavion SDK
+Copyright 2026 Akavion contributors
+
+Akavion-owned files are distributed under Apache-2.0. Existing third-party
+copyright and license notices remain applicable to their respective files.
+Native build dependencies include Glaze and OpenSSL Crypto; optional developer
+probes may use nanobind and tsl-robin-map. Cython is an approved build-only tool.
+Consult the pinned dependency manifests and included upstream notices. Packaging
+must retain the applicable notices for every bundled third-party component.
+
+Repository presentation was inspired by the structure of the HTTPX project
+(https://github.com/encode/httpx). Akavion documentation is original text.
