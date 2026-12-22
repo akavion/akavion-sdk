@@ -1,0 +1,20 @@
+[
+  {"endpoint":"HTTPS://API.Example/","dev":false,"python":"https://api.example:443","rust":"https://api.example:443"},
+  {"endpoint":"https://api.example:8443","dev":false,"python":"https://api.example:8443","rust":"https://api.example:8443"},
+  {"endpoint":"https://[2001:0DB8:0:0:0:0:0:1]/","dev":false,"python":"https://[2001:db8::1]:443","rust":"https://[2001:db8::1]:443"},
+  {"endpoint":"http://[0:0:0:0:0:0:0:1]:8080","dev":true,"python":"http://[::1]:8080","rust":"http://[::1]:8080"},
+  {"endpoint":"http://127.0.0.1/","dev":true,"python":"http://127.0.0.1:80","rust":"http://127.0.0.1:80"},
+  {"endpoint":"https://127.1","dev":false,"python":"https://127.1:443","rust":"https://127.0.0.1:443"},
+  {"endpoint":"http://127.0.0.1","dev":false,"python":null,"rust":null},
+  {"endpoint":"http://localhost","dev":true,"python":null,"rust":null},
+  {"endpoint":"http://192.0.2.1","dev":true,"python":null,"rust":null},
+  {"endpoint":"https://api.example:0","dev":false,"python":null,"rust":null},
+  {"endpoint":"https://api.example:65536","dev":false,"python":null,"rust":null},
+  {"endpoint":"https://api.example/api","dev":false,"python":null,"rust":null},
+  {"endpoint":"https://api.example/?","dev":false,"python":null,"rust":null},
+  {"endpoint":"https://api.example/#","dev":false,"python":null,"rust":null},
+  {"endpoint":"https://@api.example","dev":false,"python":null,"rust":null},
+  {"endpoint":"https://café.example","dev":false,"python":null,"rust":null},
+  {"endpoint":"https://api.example%2e","dev":false,"python":null,"rust":null},
+  {"endpoint":"https://api.example\\x","dev":false,"python":null,"rust":null}
+]

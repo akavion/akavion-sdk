@@ -8,7 +8,7 @@
 | Native Linux wheel | C++ runtime and framework bridges for the wheel's exact platform/ABI |
 | Framework installation | Separately installed, pinned training/serving dependencies |
 
-Python metadata currently permits3.11–3.14. A portable wheel tag does not prove
+Python metadata currently permits 3.11–3.14. A portable wheel tag does not prove
 runtime compatibility on every platform or provide native training support.
 The extracted repository and its new artifacts need their own qualification;
 historical single-H100 and Windows results do not transfer automatically.

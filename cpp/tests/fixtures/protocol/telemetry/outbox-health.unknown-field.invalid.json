@@ -1,0 +1,1 @@
+{"schema":"akavion.outbox-health.v1","emitter_id":"22222222-2222-4222-8222-222222222222","published_through_seq":41,"writer":"open","dropped":{"progress":3,"process_interval":2},"append_failed":0,"durability_uncertain":1,"health_write_failures":0,"unknown":1}

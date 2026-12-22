@@ -1,0 +1,1 @@
+{"schema":"akavion.local-training-manifest.v2","strategy":"baseline","profile_sha256":"","factory_sha256":"","activation_upper_us":0,"activation_start_uptime_us":0,"horizon_steps":0,"admitted_at":0,"request_sha256":"","response_sha256":"","attempt":255,"fallback":"acknowledged_static_refusal","native":{"artifact_sha256":"","build_identity":"\u0000\b\t\n\f\r\"\\/é中😀","abi":""}}

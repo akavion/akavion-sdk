@@ -1,0 +1,9 @@
+{
+  "name": "Cython",
+  "version": "3.3.2",
+  "sdist_sha256": "e789d9fd939b74fb8c572fc2b689e3b14bd141ba95243693a546064c8179a1d3",
+  "license_files": [
+    "COPYING.txt",
+    "LICENSE.txt"
+  ]
+}

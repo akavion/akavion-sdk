@@ -1,0 +1,43 @@
+[project]
+name = "akavion"
+version = "0.8.0"
+description = "Python SDK and framework integrations for Akavion."
+requires-python = ">=3.11,<3.15"
+# Compiled native control plus thin Python framework bridge; wheels are the customer delivery.
+dependencies = ["opentelemetry-api==1.46.2", "opentelemetry-sdk==1.46.2"]
+
+license = "Apache-2.0"
+readme = "README.md"
+
+[project.urls]
+Homepage = "https://github.com/akavion/akavion-sdk"
+Documentation = "https://github.com/akavion/akavion-sdk/tree/main/docs"
+Issues = "https://github.com/akavion/akavion-sdk/issues"
+
+[project.scripts]
+akavion = "akavion.__main__:main"
+
+[project.optional-dependencies]
+otlp = ["opentelemetry-exporter-otlp-proto-http==1.46.2"]
+# The one backend stack the trl_grpo adapter is validated against. Installing anything else makes
+# `check` / `run` answer UNSUPPORTED (exit 3). vLLM 0.23.0 is additionally required when use_vllm = true.
+trl-grpo = [
+    "trl @ https://github.com/huggingface/trl/archive/def29c3fac07df25698a7b4aed8b1dcaf85457ce.tar.gz",
+    "transformers==4.56.2",
+    "torch==2.11.0",
+    "peft==0.17.1",
+    "accelerate==1.11.0",
+    "datasets==4.7.0",
+    "pyarrow==26.0.1",
+]
+
+# Source builds use the canonical CMake command below. Install its wheel with
+# pip; direct PEP517 source builds are not supported. No third-party Python
+# build backend is needed or selected, and no legacy native module is packaged.
+[tool.akavion.build]
+command = "mise run cpp:package:build"
+native-module = "akavion_runtime._native"
+implementation = "cpp23"
+
+# Portable control/CLI delivery; optimized execution still needs a qualified native wheel.
+universal-command = "mise run cpp:package:build -- --universal"

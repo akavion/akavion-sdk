@@ -1,0 +1,15 @@
+build/
+dist/
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+.env
+.env.*
+!.env.example
+.akavion/
+runs/
+checkpoints/
+CMakeUserPresets.json
+compile_commands.json
+.DS_Store

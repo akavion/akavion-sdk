@@ -1,0 +1,7 @@
+#pragma once
+#include <string_view>
+namespace akavion::protocol::m2f1_test {
+inline constexpr std::string_view golden =
+    R"live({"schema":"akavion.live-prefix.v2","trial_id":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","profile_sha256":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","report_sha256":"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc","created_at":1800000000,"source":"test_scaffold","scope":"actual_generation_rewards_and_runtime_composed_hook_prefix_candidate_only","validation":"cpu_tested_only_cuda_vllm_unvalidated_no_outcome","attestation":"self_reported","runtime":"0.8.0","stack":{"python":"3.12","trl":"def29c3","torch":"2.11.0","transformers":"4.56.2","peft":"0.17.1","accelerate":"1.11.0","vllm":"absent","runtime":"0.8.0"},"device":{"kind":"cpu","cuda_model":"not_applicable","visible_devices":7,"physical_identity":"not_observed"},"gradient_checkpointing":true,"warmup_steps":2,"window_steps":3,"horizon_steps":101,"all_in_host_wall_us":12345,"complete":false,"counters":{"rollout_batches":6,"one_forward_batches":4,"pinned_batches":{"tools":2},"windows":4,"packed_windows":1,"all_zero_windows":1,"unpacked_windows":{"first_window":1,"no_zero_row":1},"pinned_windows":{"nonfinite_advantage":1},"rows":9,"gradient_rows":6,"witness_rows":3,"probes":1,"probe_failures":0,"late_rescoring_passes":1,"nonfinite_state":false,"disabled":false,"complete":false}}
+)live";
+}

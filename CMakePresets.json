@@ -1,0 +1,56 @@
+{
+  "version": 6,
+  "cmakeMinimumRequired": {
+    "major": 3,
+    "minor": 31,
+    "patch": 0
+  },
+  "configurePresets": [
+    {
+      "name": "cpp-dev",
+      "displayName": "C++23 development probes (native host)",
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/build/cpp/native",
+      "toolchainFile": "${sourceDir}/build/cpp/native/conan/conan_toolchain.cmake",
+      "cacheVariables": {
+        "CMAKE_CXX_COMPILER": "clang++",
+        "CMAKE_BUILD_TYPE": "Debug",
+        "BUILD_TESTING": "ON"
+      }
+    },
+    {
+      "name": "cpp-sanitize",
+      "inherits": "cpp-dev",
+      "binaryDir": "${sourceDir}/build/cpp/sanitize",
+      "cacheVariables": {
+        "AKAVION_CPP_SANITIZERS": "ON"
+      }
+    }
+  ],
+  "buildPresets": [
+    {
+      "name": "cpp-dev",
+      "configurePreset": "cpp-dev"
+    },
+    {
+      "name": "cpp-sanitize",
+      "configurePreset": "cpp-sanitize"
+    }
+  ],
+  "testPresets": [
+    {
+      "name": "cpp-dev",
+      "configurePreset": "cpp-dev",
+      "output": {
+        "outputOnFailure": true
+      }
+    },
+    {
+      "name": "cpp-sanitize",
+      "configurePreset": "cpp-sanitize",
+      "output": {
+        "outputOnFailure": true
+      }
+    }
+  ]
+}

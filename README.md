@@ -79,6 +79,10 @@ Your browser opens the dashboard. Sign in, compare the confirmation code, choose
 an organization, and approve the device. The CLI saves a scoped credential;
 there is no API key to create or copy. Use `--no-browser` on a remote machine.
 
+OpenTelemetry is the primary metrics system. Configure an OTLP HTTP/protobuf
+collector or supply an application-owned meter provider. The SDK keeps durable
+Akavion accounting separately for reliable, idempotent dashboard replay.
+
 Reporting is optional and requires explicit consent. Account credentials alone
 do not enable exports. [Telemetry documentation](docs/telemetry.md) describes
 configuration, counters, local retention, and privacy.

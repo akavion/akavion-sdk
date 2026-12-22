@@ -1,0 +1,14 @@
+{
+    "version": "0.5",
+    "requires": [
+        "openssl/3.5.9#e9977d17028841f6971240542d1f7b11%1790692983.827",
+        "tsl-robin-map/1.4.0#5589ce7c75f1036d5dde91b744817cd5%1753346721.037",
+        "nanobind/3.1.0#ddce13232d5071369030cb3d42a79b03%1790842662.102",
+        "glaze/9.1.0#499f57f3bf67cbc8c8970420edb658a0%1793703269.529"
+    ],
+    "build_requires": [
+        "cmake/3.31.12#mise"
+    ],
+    "python_requires": [],
+    "config_requires": []
+}

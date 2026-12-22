@@ -42,7 +42,8 @@ Local logout removes saved credentials; pending accounting records are retained.
 | `OTEL_EXPORTER_OTLP_METRICS_ENDPOINT` | Metrics-specific endpoint |
 | `OTEL_EXPORTER_OTLP_PROTOCOL` / `OTEL_EXPORTER_OTLP_METRICS_PROTOCOL` | OTLP transport configuration |
 | `OTEL_EXPORTER_OTLP_HEADERS` / `OTEL_EXPORTER_OTLP_METRICS_HEADERS` | Explicit collector authentication headers, separate from dashboard credentials |
-| `OTEL_METRIC_EXPORT_INTERVAL` | Metrics collection/export interval |
+| `OTEL_EXPORTER_OTLP_TIMEOUT` / `OTEL_EXPORTER_OTLP_METRICS_TIMEOUT` | Collector request timeout in seconds, bounded to 0.05–5 |
+| `OTEL_METRIC_EXPORT_INTERVAL` | Metrics collection/export interval in milliseconds, bounded to 100–3,600,000 |
 
 Use `true` or `false` for boolean controls. Unset Akavion controls preserve existing
 saved-profile/file consent. Environment-only opt-in is supported. If a consent
@@ -55,6 +56,11 @@ The endpoint/organization/token-file connection variables replace the whole
 saved connection when any one is present. They are never partially combined
 with a saved credential. Configure all three together for advanced unattended
 setup, or use browser login with the saved profile.
+
+The current collector transport is OTLP HTTP/protobuf; gRPC is unsupported.
+The service name is bounded to 80 ASCII characters. Install the optional exporter
+with `python -m pip install 'akavion[otlp]'` once the package is published, or
+install the pinned exporter in `requirements/telemetry.txt` for source development.
 
 No collector endpoint is enabled implicitly. OTLP export requires explicit
 configuration and consent. Dashboard tokens are never reused as collector
@@ -71,7 +77,14 @@ input/output counts and must not be added a second time.
 GPU process-interval accounting is a lower bound on device usage, separate from
 provider-allocated GPU-hours. Supported producers deduplicate workers and retain
 the original accounting intervals. No model text or tensors enter telemetry.
-OpenTelemetry metrics use bounded labels; the durable accounting identity and
+The emitted metric names are `akavion.inference.<counter>`, `akavion.runs`
+(with started/ended phases), and `akavion.gpu.process.duration` in seconds.
+Owned providers use only the explicitly configured service name and a fresh
+random UUID4 `service.instance.id`, so independent exporters do not overwrite
+one another's cumulative streams. This identity contains no hostname, PID,
+account, customer or run identifier. Instrument labels remain bounded to framework
+and lifecycle phase; application-injected resources remain application-controlled.
+The durable accounting identity and
 exact backend totals retain their own event protocol.
 
 ## Retention and withdrawal
@@ -85,3 +98,15 @@ Use `akavion flush --all` to replay retained dashboard accounting after restorin
 valid credentials and consent. Replays keep the original destination and run/event
 identities. Application telemetry configuration does not authorize any backend
 migration, package publication or GPU resource creation.
+
+## Application-owned providers
+
+Applications can inject a provider with `akavion.telemetry.configure(meter_provider=provider)`
+before creating a run. Akavion does not replace the global provider or shut down
+an injected provider. Its consent gates stop new measurements; the application
+controls exporting or retaining data it already received. Owned OTLP exporters
+recheck consent at export time as well.
+
+OTLP metrics are best-effort observability. Connectivity loss can lose collector
+measurements; durable Akavion accounting remains available for authenticated
+replay. Collector aggregates do not replace exact, deduplicated backend totals.

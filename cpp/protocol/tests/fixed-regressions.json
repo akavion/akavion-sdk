@@ -1,0 +1,297 @@
+{
+  "status": "Fixed source definitions; actual expansion and execution records are separate",
+  "reference": "af65199fc98da51e4f593b6474b18cebf02cb075",
+  "policy": "Predetermined ordinary cases only; no generated/randomized campaigns or fuzz preparation.",
+  "reply": "Raw/named success = ok TAB lowerhex(compact declaration-order bytes); union = ok TAB historical|supervised|in_process|composed TAB lowerhex(bytes)",
+  "report_classes": {
+    "ordinary": "Require equal native/Rust result, diagnostic and compact bytes. No mismatch waiver.",
+    "helper_subset_positional": "Require native invalid_artifact AND actual derived Rust success for each listed valid positional shape. Never apply to named parsers.",
+    "helper_subset_raw_cap": "Require native invalid_artifact AND actual derived Rust success for valid raw DTO padded to 65538 bytes. Named parsers must still agree on invalid_artifact.",
+    "native_unrepresentable": "Native-only literal enum forgery/invalid UTF-8 must refuse. No claim that Rust serde produces these values.",
+    "transport": "Require exact reply and continuation/EOF behavior independently. Do not count as protocol parity."
+  },
+  "records_in_declaration_order": {
+    "NativeBinding": [
+      "artifact_sha256",
+      "build_identity",
+      "abi"
+    ],
+    "HistoricalManifestV1": [
+      "schema",
+      "strategy",
+      "profile_sha256",
+      "factory_sha256",
+      "activation_upper_us",
+      "activation_start_uptime_us",
+      "horizon_steps"
+    ],
+    "ExecutionManifest": [
+      "schema",
+      "strategy",
+      "profile_sha256",
+      "factory_sha256",
+      "activation_upper_us",
+      "activation_start_uptime_us",
+      "horizon_steps",
+      "admitted_at",
+      "request_sha256",
+      "response_sha256",
+      "attempt",
+      "fallback",
+      "native"
+    ],
+    "ProductiveProfileBinding": [
+      "schema",
+      "status",
+      "runtime_version",
+      "profile_id",
+      "candidate_sha256",
+      "entrypoint_sha256",
+      "native"
+    ],
+    "ExecutionManifestV3": [
+      "schema",
+      "launch",
+      "strategy",
+      "profile_sha256",
+      "entrypoint_sha256",
+      "activation_upper_us",
+      "activation_start_uptime_us",
+      "horizon_steps",
+      "admitted_at",
+      "request_sha256",
+      "response_sha256",
+      "native"
+    ],
+    "ExecutionManifestV4": [
+      "schema",
+      "launch",
+      "composition",
+      "config_sha256",
+      "profile_sha256",
+      "entrypoint_sha256",
+      "activation_upper_us",
+      "activation_start_uptime_us",
+      "horizon_steps",
+      "admitted_at",
+      "request_sha256",
+      "response_sha256",
+      "native"
+    ],
+    "ProductiveProfileBindingV3": [
+      "schema",
+      "status",
+      "runtime_version",
+      "profile_id",
+      "candidate_sha256",
+      "entrypoint_sha256",
+      "native",
+      "rng_snapshot_sha256"
+    ]
+  },
+  "fixed_definitions": [
+    {
+      "id": "baseline-files",
+      "definition": "Every fixture in SOURCE-ARTIFACTS.json has explicitly listed operation/variant expectations; preserve original bytes/hashes; compare writer bytes to declaration order, not source-map order."
+    },
+    {
+      "id": "every-record-field",
+      "definition": "For each declared record and every field, separately omit, set null, wrong primitive (string->0, integer->string, enum->0, native->0), duplicate exact key and escaped alias (replace first key ASCII character with unicode escape). Require raw and named refusal except omitted/null RNG cases below. Add unknown x:null once at root and at NativeBinding. Do not conflate optional plain derive with record! required nulls."
+    },
+    {
+      "id": "strict-syntax",
+      "inputs": [
+        "empty",
+        "space-only",
+        "BOM+valid",
+        "truncated-last-brace",
+        "valid+{}",
+        "invalid-UTF8",
+        "trailing-comma",
+        "missing-comma",
+        "comment",
+        "root-null",
+        "root-string",
+        "root-number",
+        "root-bool"
+      ],
+      "expected": "invalid_artifact on raw and named APIs"
+    },
+    {
+      "id": "positional-derived",
+      "definition": "For each of NativeBinding/HistoricalManifestV1/ExecutionManifest/ProductiveProfileBinding/ExecutionManifestV3/ExecutionManifestV4/ProductiveProfileBindingV3, use declaration-order value array of required fields; V3-profile omit final optional RNG in its positional sequence. Also replace each native member with [artifact,identity,abi]. All native object-form raw helpers refuse, actual Rust derived serde must succeed and serialize as object. Named APIs both refuse. Keep diagnostic report separate, fail if Rust does not actually succeed."
+    },
+    {
+      "id": "format-permutations",
+      "inputs": [
+        "reverse-object-field-order",
+        "space/tab/CR/LF-around-tokens",
+        "one-final-LF",
+        "escaped-ASCII-in-labels-and-keys",
+        "unicode-escape-equivalent-text",
+        "surrogate-pair-for-astral"
+      ],
+      "expected": "same success/compact bytes as unmodified representable record; no validation change"
+    },
+    {
+      "id": "strings",
+      "fields": "every unrestricted String field including nested native and V2 schema in raw DTO",
+      "values": [
+        "",
+        "quote-backslash-slash",
+        "all U+0000..U+001F escaped",
+        "U+007F",
+        "é",
+        "中",
+        "😀",
+        "U+2028 U+2029",
+        "literal backslash-u001f",
+        "escaped quote followed by uppercase A-F text"
+      ],
+      "expected": "raw serde/writer parity; named semantic restrictions only at actual V3/profile predicates; V1 and V2 digest/native text remain permissive"
+    },
+    {
+      "id": "integers",
+      "fields": "each u64 field of every record",
+      "tokens": [
+        "0",
+        "1",
+        "18446744073709551615",
+        "18446744073709551616",
+        "-1",
+        "-0",
+        "1.0",
+        "1e0",
+        "true",
+        "null",
+        "\"1\""
+      ],
+      "expected": "first three raw success; rest raw refusal; named follows each actual semantic bound; leading-zero 01 refuses syntax"
+    },
+    {
+      "id": "u8-attempt",
+      "tokens": [
+        "0",
+        "1",
+        "2",
+        "255",
+        "256",
+        "-1",
+        "1.0",
+        "1e0",
+        "\"0\"",
+        "null"
+      ],
+      "expected": "0/1/2/255 success raw AND V2 named regardless fallback/strategy combination; rest refuse"
+    },
+    {
+      "id": "closed-scalars",
+      "definition": "Fallback none/acknowledged_static_refusal, ManifestV1Schema v1, ManifestV3Schema v3, LocalProfileSchema v2, Strategy baseline/rescore_fusion exact labels. Wrong case/empty/unknown/null/number refuse. JSON escaping succeeds. Vocabulary-only String TryFrom exact labels succeeds; Fallback_label must be helper_invalid. Run shared Launch/LocalProfileStatus/V4 enums through existing M2g1 operations after integration as regression; no duplicate definitions."
+    },
+    {
+      "id": "v1-permissive",
+      "definition": "Empty profile/factory digests, zero/all-u64-max counters accepted by raw and historical_v1_shape and manifest_any_parse historical. No native, request, admission or time authority exists in this record."
+    },
+    {
+      "id": "v2-permissive",
+      "definition": "Empty arbitrary UTF-8 digest/build/ABI strings, zero/all-u64-max counters, attempt255, either Fallback and either Strategy all representable and accepted by V2 named when schema exactly v2; no native grammar, digest, time, horizon or fallback policy added. Raw schema arbitrary String succeeds and serializes; V2 named/union reject wrong schema."
+    },
+    {
+      "id": "v3-ranges",
+      "fields": {
+        "horizon_steps": [
+          0,
+          1,
+          10000000,
+          10000001,
+          18446744073709551615
+        ],
+        "activation_upper_us": [
+          0,
+          1,
+          86399999999,
+          86400000000,
+          86400000001
+        ],
+        "activation_start_uptime_us": [
+          0,
+          1,
+          18446744073709551615
+        ],
+        "admitted_at": [
+          0,
+          1,
+          4102444800,
+          4102444801
+        ]
+      },
+      "expected": "raw accepts all typed values; V3 named rejects horizon0/activation0/activation>86400000000/start0/admitted0/admitted>4102444800 only"
+    },
+    {
+      "id": "v3-digests",
+      "fields": [
+        "profile_sha256",
+        "entrypoint_sha256",
+        "request_sha256",
+        "response_sha256",
+        "native.artifact_sha256"
+      ],
+      "values": [
+        "length0",
+        "length63",
+        "length64-lowerhex",
+        "length65",
+        "length64-uppercase",
+        "length64-nonhex"
+      ],
+      "expected": "only length64-lowerhex named success; raw all strings success"
+    },
+    {
+      "id": "profile-local-v2",
+      "definition": "schema v2/status COMPLETE/runtime0.7.0 only in named parse, profile_id32 and candidate/entrypoint64 lowercase hex. Test each other existing Runtime enum (0.3/0.4/0.5/0.6/0.8) raw success/named refusal; raw unknown Runtime refuses. RNG absent by schema, any added RNG key unknown. No native0.8 compatibility."
+    },
+    {
+      "id": "native070",
+      "definition": "For V3 manifest and profile-local-v2 separately: exact prefix0.7; target lengths0/1/64/65; ASCII a-Z0-9_.- allowed, colon slash space nonASCII reject; no prefix/wrong0.6/wrong0.8; missing separator/repeated separator/extra suffix bytes; digest63/64/65/lower/upper/nonhex; ABI exact and wrong. Valid unrelated suffix digest and artifact digest MUST succeed. NativeBinding raw alone validates no grammar. V2 named accepts all typed text."
+    },
+    {
+      "id": "dispatch",
+      "definition": "V1 historical,V2 supervised,V3 in_process,V4 composed; exact Rust variant declaration order 0..3; actual parse trial V4->V3->V2->bounded V1. Mutate schema of every manifest to v1/v2/v3/v4/unknown without changing fields: other shapes/unknown fields prevent version coercion. Add both strategy and composition refuses. Invalid native/digest/range V3/V4 must not downgrade into older versions."
+    },
+    {
+      "id": "v4-regression",
+      "definition": "Both immutable V4 manifests parse composed with exact original compact bytes. horizon10000000 succeeds/10000001 refuses; activation must equal existing V4 3600000000 constant (run_v4::activation_upper_us in stable run_v4_admission.h:21); native0.8 required/0.7 refused. Compare V3 accepting10000001 and activation1/86400000000. Do not call historical inspection admission."
+    },
+    {
+      "id": "rng-v4-regression",
+      "definition": "Original local V3 binding: RNG omitted raw/named success; null raw success/writer omission but named refusal; valid64lowerhex raw/named success and retained; bad digest raw success/named refusal; wrong type refuses. This does not create RNG in historical local V2."
+    },
+    {
+      "id": "caps",
+      "definition": "For every named manifest/local/historical-shape helper and union: valid base plus trailing whitespace to8191/8192 success,8193 refusal. Raw record helpers valid base plus whitespace to65536/65537 success;65538 native refusal + actual derived Rust success in helper_subset_raw_cap report.65539 transport helper_invalid. Named8193 must reach parser, not transport failure."
+    },
+    {
+      "id": "serialization-only-union",
+      "definition": "wrap each raw typed record in its explicit Rust/native variant; serialize untagged even invalid-semantics V2/V3/V4 records without parsing or upgrading wire version. For V2 raw unknown schema, preserve it in Supervised wrapper. No decode-any raw union operation."
+    },
+    {
+      "id": "ownership",
+      "definition": "For every DTO and each union variant: parse from temporary bytes; overwrite/destroy input; copy construct/assign; move construct/assign; destroy sources then serialize owned destination; borrow view only while alive; take and rewrap variant. Serialize bytes invariant; no Eq assumed for V2/union. Test self-copy assignment and self-move assignment only for postconditions actually guaranteed by C++ (valid/destructible, not unchanged bytes). Mutate copied strings and prove original independent."
+    },
+    {
+      "id": "native-forged",
+      "definition": "Each enum field including reused Strategy, Launch, Status, Runtime and new schema/Fallback forged255 refuses serialization at every nesting and explicit union wrapper. Every String field with invalid UTF8 bytes ff/c0af/lone80 refuses writer; escaped valid control characters allowed. No semantic validation/output cap in writer: construct65538+ owned valid free-text V2 string and serialize successfully."
+    },
+    {
+      "id": "transport",
+      "definition": "missing TAB,op65 bytes,odd hex,uppercase hex,nonhex,truncation,embedded extra TAB,unknown op,Fallback_label,manifest_any_dto,65539-byte payload->helper_invalid with subsequent valid frame continuing. Empty EOF exits; valid frame without LF and frame131201->invalid_artifact then stop. Frame cap includes LF; payload at65538 can reach decoder; output may expand controls6x, capture with explicit reviewed quota at integration (no truncation)."
+    }
+  ],
+  "gaps": [
+    "actual results and platform identities must be recorded outside the definition matrix",
+    "operator-new injection does not cover aligned/C malloc/internal/provider/OS failure paths",
+    "valueless writer guard coverage depends on actual observations; zero means unexecuted",
+    "conservative repository inventory and representative external hashes are not hermetic tool proof",
+    "randomized campaigns remain HELD/UNRUN"
+  ]
+}

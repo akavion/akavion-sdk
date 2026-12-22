@@ -1,0 +1,4 @@
+#pragma once
+namespace akavion::verl {
+inline constexpr const char* kBridgeSha256 = "@AKAVION_VERL_BRIDGE_SHA256@";
+}

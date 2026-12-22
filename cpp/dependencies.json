@@ -1,0 +1,181 @@
+{
+  "packages": {
+    "glaze/9.1.0#499f57f3bf67cbc8c8970420edb658a0": {
+      "package_revision": "32ae1e3e5a5a662cc802bb4c47090ecb",
+      "license": "MIT",
+      "source": "https://github.com/stephenberry/glaze/tree/v9.1.0",
+      "package_id": "da39a3ee5e6b4b0d3255bfef95601890afd80709",
+      "options": {}
+    },
+    "nanobind/3.1.0#ddce13232d5071369030cb3d42a79b03": {
+      "package_revision": "97fb3736767bbfc25a164577913bd531",
+      "license": "BSD-3-Clause",
+      "source": "https://github.com/wjakob/nanobind/tree/v3.1.0",
+      "package_id": "da39a3ee5e6b4b0d3255bfef95601890afd80709",
+      "options": {}
+    },
+    "tsl-robin-map/1.4.0#5589ce7c75f1036d5dde91b744817cd5": {
+      "package_revision": "ce16df71f15c672e4d26dc3741a08604",
+      "license": "MIT",
+      "source": "https://github.com/Tessil/robin-map/tree/v1.4.0",
+      "package_id": "da39a3ee5e6b4b0d3255bfef95601890afd80709",
+      "options": {}
+    },
+    "openssl/3.5.9#e9977d17028841f6971240542d1f7b11": {
+      "license": "Apache-2.0",
+      "source": "https://github.com/openssl/openssl/releases/download/openssl-3.5.9/openssl-3.5.9.tar.gz",
+      "source_sha256": "603f5602e2eef00d77fbd429d34dcd5822bb301757a1bc9cdb24c670f1eb859a",
+      "recipe_sha256": "52172133a1415ab037dc10f55ac0dd6075378d739ad91193c778a0b2c6728d39",
+      "options": {
+        "386": "False",
+        "enable_trace": "False",
+        "enable_weak_ssl_ciphers": "False",
+        "fPIC": "True",
+        "no_apps": "True",
+        "no_aria": "False",
+        "no_asm": "False",
+        "no_async": "False",
+        "no_autoload_config": "True",
+        "no_bf": "False",
+        "no_blake2": "False",
+        "no_camellia": "False",
+        "no_cast": "False",
+        "no_chacha": "False",
+        "no_cms": "False",
+        "no_comp": "False",
+        "no_ct": "False",
+        "no_deprecated": "False",
+        "no_des": "False",
+        "no_dgram": "False",
+        "no_dh": "False",
+        "no_dsa": "False",
+        "no_dso": "True",
+        "no_ec": "False",
+        "no_ecdh": "False",
+        "no_ecdsa": "False",
+        "no_engine": "True",
+        "no_filenames": "False",
+        "no_fips": "True",
+        "no_gost": "False",
+        "no_idea": "False",
+        "no_legacy": "True",
+        "no_md2": "True",
+        "no_md4": "False",
+        "no_mdc2": "False",
+        "no_module": "True",
+        "no_ocsp": "False",
+        "no_pinshared": "False",
+        "no_rc2": "False",
+        "no_rc4": "False",
+        "no_rc5": "False",
+        "no_rfc3779": "False",
+        "no_rmd160": "False",
+        "no_seed": "False",
+        "no_sm2": "False",
+        "no_sm3": "False",
+        "no_sm4": "False",
+        "no_sock": "False",
+        "no_srp": "False",
+        "no_srtp": "False",
+        "no_sse2": "False",
+        "no_ssl": "False",
+        "no_ssl3": "False",
+        "no_stdio": "False",
+        "no_threads": "False",
+        "no_tls1": "False",
+        "no_ts": "False",
+        "no_whirlpool": "False",
+        "no_zlib": "True",
+        "openssldir": null,
+        "shared": "False",
+        "tls_security_level": null
+      },
+      "targets": {
+        "macos-arm64": {
+          "settings": {
+            "os": "Macos",
+            "arch": "armv8",
+            "compiler": "clang",
+            "compiler.version": "21",
+            "build_type": "Debug"
+          },
+          "package_id": "e45b2c320a238b4a402d27fe6f6b88a0c8e02d2d",
+          "package_revision": "7c3b33301e2651cf50d4c893b1329998"
+        },
+        "macos-arm64-apple": {
+          "settings": {
+            "os": "Macos",
+            "arch": "armv8",
+            "compiler": "apple-clang",
+            "compiler.version": "21.0",
+            "build_type": "Debug"
+          },
+          "package_id": "d66570c700ce7823bb52ef2cfe69e2aedcdf17b5",
+          "package_revision": "5ce25bbb2f148855902f4acb21c67693"
+        },
+        "linux-arm64": {
+          "settings": {
+            "os": "Linux",
+            "arch": "armv8",
+            "compiler": "clang",
+            "compiler.version": "21",
+            "build_type": "Debug"
+          },
+          "package_id": "dade2d1e561dc73aa9a005dc37b341f160e3cc1b",
+          "package_revision": null
+        },
+        "linux-x86_64": {
+          "settings": {
+            "os": "Linux",
+            "arch": "x86_64",
+            "compiler": "clang",
+            "compiler.version": "21",
+            "build_type": "Debug"
+          },
+          "package_id": "826c0bdeda58228159846b4f0b8cc9fb8edde318",
+          "package_revision": "09b5c4fb360ad4386adf73a9a89a7640"
+        }
+      }
+    }
+  },
+  "approval": "Glaze and nanobind approved for migration; tsl-robin-map 1.4.0 and exact OpenSSL 3.5.9 recipe separately approved by owner on 2026-12-02. OpenSSL: static/PIC, Crypto only for SHA-256/HMAC; zlib and external FIPS disabled. No other library or Python build backend is approved.",
+  "notices": "Conan packages retain their upstream license files. These development probes have no installation or distribution rules. Preserve and audit notices before future distribution.",
+  "profiles": {
+    "macos-arm64": {
+      "os": "Macos",
+      "arch": "armv8",
+      "compiler": "clang",
+      "compiler.cppstd": "23",
+      "compiler.libcxx": "libc++",
+      "compiler.version": "21",
+      "build_type": "Debug"
+    },
+    "macos-arm64-apple": {
+      "os": "Macos",
+      "arch": "armv8",
+      "compiler": "apple-clang",
+      "compiler.cppstd": "23",
+      "compiler.libcxx": "libc++",
+      "compiler.version": "21.0",
+      "build_type": "Debug"
+    },
+    "linux-arm64": {
+      "os": "Linux",
+      "arch": "armv8",
+      "compiler": "clang",
+      "compiler.cppstd": "23",
+      "compiler.libcxx": "libstdc++11",
+      "compiler.version": "21",
+      "build_type": "Debug"
+    },
+    "linux-x86_64": {
+      "os": "Linux",
+      "arch": "x86_64",
+      "compiler": "clang",
+      "compiler.cppstd": "23",
+      "compiler.libcxx": "libstdc++11",
+      "compiler.version": "21",
+      "build_type": "Debug"
+    }
+  }
+}

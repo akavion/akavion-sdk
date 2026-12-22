@@ -1,0 +1,70 @@
+min_version = "2026.11.15"
+
+[tools]
+"mr-boxington" = "1.31.0"
+"python" = "3.12.15"
+"uv" = "0.13.1"
+"cmake" = "3.31.12"
+"ninja" = "1.13.2"
+"conan" = "2.35.0"
+"conda:clang-tools" = "21.1.8"
+"conda:clangxx" = "21.1.8"
+
+[tasks."check"]
+description = "Run public C++ SDK build and tests"
+run = "python scripts/dev/cpp.py check"
+lock = { name = "dev-heavy", if_pool = true }
+
+[tasks."test"]
+description = "Run portable SDK unit and installation tests"
+run = "python scripts/cpp_package/portable_test.py"
+
+[tasks."test:native"]
+description = "Run installed native SDK contracts; requires --python"
+run = "python scripts/cpp_package/build.py test"
+lock = { name = "dev-heavy", if_pool = true }
+
+[tasks."build"]
+description = "Build SDK wheel; portable: --universal"
+run = "python scripts/cpp_package/build.py build"
+lock = { name = "dev-heavy", if_pool = true }
+
+[tasks."deps"]
+description = "Inspect and install only locked native dependencies"
+run = "python scripts/dev/cpp.py deps"
+lock = { name = "dev-heavy", if_pool = true }
+
+[tasks."fmt"]
+description = "Format public C++ SDK sources"
+run = "python scripts/dev/cpp.py fmt"
+
+[tasks."fmt:check"]
+description = "Check public C++ SDK formatting"
+run = "python scripts/dev/cpp.py fmt:check"
+
+[tasks."lint"]
+description = "Analyze configured public native SDK sources"
+run = "python scripts/dev/cpp.py lint"
+lock = { name = "dev-heavy", if_pool = true }
+
+[tasks."sanitize"]
+description = "Run supported public native ASan/UBSan checks"
+run = "python scripts/dev/cpp.py sanitize"
+lock = { name = "dev-heavy", if_pool = true }
+
+[tasks."build:stats"]
+description = "Inspect shared build cache statistics"
+run = "mbx stats"
+
+[tasks."build:analyze"]
+description = "Inspect shared build cache misses"
+run = "mbx analyze"
+
+[tasks."cpp:package:build"]
+description = "Build source-bound SDK wheel"
+run = "python scripts/cpp_package/build.py build"
+lock = { name = "dev-heavy", if_pool = true }
+
+[tasks."cpp:package:portable-test"]
+description = "Run portable SDK tests on selected interpreter"
+run = "python scripts/cpp_package/portable_test.py"
