@@ -15,7 +15,7 @@ from uuid import uuid4
 from akavion_runtime import native
 from akavion_runtime.status import Refusal, invalid
 from ._files import checked_dir, decoded, digest, encoded, read, replace_write, sync_dir, upload_lock, write
-from ._transport import TransportError, uuid4 as checked_uuid
+from ._transport import EVENTS_SECONDS, HEALTH_SECONDS, REGISTER_SECONDS, TransportError, uuid4 as checked_uuid
 from . import _spool
 
 CONSENT = 'akavion.telemetry-consent.v1'
@@ -213,7 +213,8 @@ def _submit(client, run_id, batch, directory, counts, budget, deadline):
         batch = batch[:1]
     raw = BATCH_PREFIX + b','.join(wire for _, _, wire, _ in batch) + b']}'
     try:
-        reply = client.events(run_id, raw)
+        reply = (client.events(run_id, raw) if deadline is None else
+                 client.events(run_id, raw, timeout_s=max(0.001, min(EVENTS_SECONDS, deadline - time.monotonic()))))
         try:
             response = decoded(reply)
         except (ValueError, RecursionError):
@@ -313,12 +314,13 @@ def _health_candidate(directory, origin):
     return _HealthCandidate(raw, sha, emitter), 'retry'
 
 
-def _send_health(directory, client, run_id, candidate):
+def _send_health(directory, client, run_id, candidate, deadline=None):
     from ._telemetry_config import disabled
     if disabled():
         return 'held', False
     try:
-        raw = client.health(run_id, candidate.raw)
+        raw = (client.health(run_id, candidate.raw) if deadline is None else
+               client.health(run_id, candidate.raw, timeout_s=max(0.001, min(HEALTH_SECONDS, deadline - time.monotonic()))))
     except TransportError as err:
         if err.credential_blocked or err.status == 429 or err.retry_after is not None:
             raise
@@ -385,7 +387,8 @@ def _drain(directory, client, max_batches, mode, deadline=None, *, before_reques
                 try:
                     if before_request is not None:
                         before_request()
-                    client.register(run_id, registration, from_drain=True)
+                    options = {} if deadline is None else dict(timeout_s=max(0.001, min(REGISTER_SECONDS, deadline - time.monotonic())))
+                    client.register(run_id, registration, from_drain=True, **options)
                 except TransportError as err:
                     if (mode in ('all', 'auto') and (err.status, err.code) in (
                             (409, 'run_conflict'), (422, 'invalid_request'),
@@ -428,7 +431,7 @@ def _drain(directory, client, max_batches, mode, deadline=None, *, before_reques
             send(batch)
         health_transient = False
         if candidate is not None and not health_skip and not refused and register() and not _expired(deadline):
-            health_status, health_transient = _send_health(directory, client, run_id, candidate)
+            health_status, health_transient = _send_health(directory, client, run_id, candidate, deadline)
         counts['retained'] = len(segments) - sum(counts.values())
         if registered and warning:
             print(f'outbox_warning {warning}', file=sys.stderr)
@@ -1072,7 +1075,7 @@ class Telemetry:
             return
         finalizer.join(timeout=max(0.0, deadline - time.monotonic()))
         if self.otel is not None:
-            self.otel.close(deadline)
+            self.otel.wait(deadline)
 
     def _finalize(self, terminal, failure, late_register, deadline, *, upload=True):
         # The normal daemon waits for an in-flight tick. An inline fallback
@@ -1112,6 +1115,8 @@ class Telemetry:
                 self.finalized = True
             if upload:
                 self._write_health('closed')
+        if self.otel is not None:
+            self.otel.close(deadline, wait=False)
         if upload:
             self._upload_final(deadline)
         elif self.usage_reporter is not None:
@@ -1130,7 +1135,7 @@ class Telemetry:
                 if self.uploader.is_alive():
                     return
             if self.client.ready_to_upload():
-                flush(self.directory, self.client, max_batches=4, mode='live')
+                _flush_report(self.directory, self.client, max_batches=4, mode='live', deadline=deadline)
         except BlockingIOError:
             pass  # Another drainer owns the nonblocking spool lock.
         except TransportError as err:

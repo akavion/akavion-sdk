@@ -35,7 +35,7 @@ Local logout removes saved credentials; pending accounting records are retained.
 | `AKAVION_TOKEN_FILE` | Private dashboard credential file; never put the token itself in environment variables |
 | `AKAVION_CONSENT_FILE` | Optional explicit lifecycle/accounting consent file |
 | `AKAVION_USAGE_CONSENT_FILE` | Optional explicit inference-usage consent file |
-| `OTEL_SDK_DISABLED` | OpenTelemetry disable switch; also disables SDK collection/export |
+| `OTEL_SDK_DISABLED` | Disables OpenTelemetry **and durable Akavion GPU/token accounting collection and replay** |
 | `OTEL_SERVICE_NAME` | Explicit metrics service name |
 | `OTEL_METRICS_EXPORTER` | Metrics exporter selection; `none` disables OTLP export |
 | `OTEL_EXPORTER_OTLP_ENDPOINT` | OTLP collector base endpoint |
@@ -43,6 +43,7 @@ Local logout removes saved credentials; pending accounting records are retained.
 | `OTEL_EXPORTER_OTLP_PROTOCOL` / `OTEL_EXPORTER_OTLP_METRICS_PROTOCOL` | OTLP transport configuration |
 | `OTEL_EXPORTER_OTLP_HEADERS` / `OTEL_EXPORTER_OTLP_METRICS_HEADERS` | Explicit collector authentication headers, separate from dashboard credentials |
 | `OTEL_EXPORTER_OTLP_TIMEOUT` / `OTEL_EXPORTER_OTLP_METRICS_TIMEOUT` | Collector request timeout in seconds, bounded to 0.05–5 |
+| `OTEL_EXPORTER_OTLP_COMPRESSION` / `OTEL_EXPORTER_OTLP_METRICS_COMPRESSION` | Case-sensitive `none`, `gzip` or `deflate` |
 | `OTEL_METRIC_EXPORT_INTERVAL` | Metrics collection/export interval in milliseconds, bounded to 100–3,600,000 |
 
 Use `true` or `false` for boolean controls. Unset Akavion controls preserve existing
@@ -79,7 +80,7 @@ provider-allocated GPU-hours. Supported producers deduplicate workers and retain
 the original accounting intervals. No model text or tensors enter telemetry.
 The emitted metric names are `akavion.inference.<counter>`, `akavion.runs`
 (with started/ended phases), and `akavion.gpu.process.duration` in seconds.
-Owned providers use only the explicitly configured service name and a fresh
+Owned providers use only the service name (default `akavion-sdk`) and a fresh
 random UUID4 `service.instance.id`, so independent exporters do not overwrite
 one another's cumulative streams. This identity contains no hostname, PID,
 account, customer or run identifier. Instrument labels remain bounded to framework
@@ -110,3 +111,22 @@ recheck consent at export time as well.
 OTLP metrics are best-effort observability. Connectivity loss can lose collector
 measurements; durable Akavion accounting remains available for authenticated
 replay. Collector aggregates do not replace exact, deduplicated backend totals.
+
+## Transport configuration scope
+
+OTLP HTTP/protobuf is supported; other exporter types and gRPC are not configured
+by this SDK. Request timeouts use the Python exporter's seconds convention and
+are bounded to protect the training process. The exporter session ignores
+`HTTP_PROXY`, `HTTPS_PROXY`, `NO_PROXY` and `REQUESTS_CA_BUNDLE`; it does not inherit
+ambient proxy or credential configuration. Configure collector authentication
+explicitly, separately from dashboard credentials.
+
+OTLP header values are not automatically copied into Ray job metadata. Configure
+secrets in the worker process environment before local Ray starts, or supply an
+application-owned provider. Explicit caller-supplied Ray environment settings
+remain the caller's responsibility.
+
+The pinned official exporter also interprets its certificate/client-certificate
+and metric-temporality environment settings within the exporting process. They
+do not grant consent. Owned providers disable trace exemplars, so measurements
+do not capture the application's active trace or span IDs.

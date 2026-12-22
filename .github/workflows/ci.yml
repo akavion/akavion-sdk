@@ -31,9 +31,9 @@ jobs:
         with:
           python-version: ${{ matrix.python }}
       - name: Install pinned telemetry test dependencies
-        run: python -m pip install -r requirements/telemetry.txt
+        run: python -m pip install --require-hashes -r requirements/telemetry-hashed.txt
       - name: Prepare offline installation wheelhouse
-        run: python -m pip download --only-binary=:all: --dest build/otel-wheels -r requirements/telemetry.txt
+        run: python -m pip download --require-hashes --only-binary=:all: --dest build/otel-wheels -r requirements/telemetry-hashed.txt
       - name: Verify dependency compatibility
         run: python -m pip check
       - name: Portable SDK and clean installation checks

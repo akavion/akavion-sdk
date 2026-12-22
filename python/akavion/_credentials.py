@@ -193,7 +193,7 @@ def coordinator_environment():
     from ._telemetry_config import AKAVION_CONTROLS, OTEL_CONTROLS
     allowed = (*CONNECTION_KEYS, *CONSENT_KEYS, *AKAVION_CONTROLS, *OTEL_CONTROLS, 'AKAVION_CONFIG_DIR',
                'AKAVION_DEV_LOOPBACK', 'AKAVION_CA_FILE', 'AKAVION_USAGE_MODE')
-    result = {key: os.environ[key] for key in allowed if key in os.environ}
+    result = {key: os.environ[key] for key in allowed if key in os.environ and not key.endswith("_HEADERS")}
     if not any(key in os.environ for key in CONNECTION_KEYS):
         # Do not freeze a saved account's generation-specific token/consent
         # paths into the actor environment. Resolve the same profile on read.

@@ -42,10 +42,9 @@ def doctor(directory=None, backend=False):
     token = environment.get('AKAVION_TOKEN_FILE')
     if 'consent' not in results:
         try:
-            consent()
-            from ._telemetry_config import usage_enabled
-            results['consent'] = 'ok' if consent() else 'no_consent'
-            results['usage_consent'] = usage_enabled()
+            from ._telemetry_config import categories, usage_enabled
+            results['consent'] = 'ok' if categories(strict=True) else 'no_consent'
+            results['usage_consent'] = usage_enabled(strict=True)
         except Exception:
             results['consent'] = 'invalid_consent'
     try:

@@ -16,15 +16,16 @@ commands. The development tools retain their recorded pins, including Python
 
 ```sh
 # Install the approved, pinned telemetry development dependencies first.
-python -m pip install -r requirements/telemetry.txt
-python -m pip download --only-binary=:all: --dest build/otel-wheels -r requirements/telemetry.txt
+python -m pip install --require-hashes -r requirements/telemetry-hashed.txt
+python -m pip download --require-hashes --only-binary=:all: --dest build/otel-wheels -r requirements/telemetry-hashed.txt
 mise run test
 mise run build -- --universal --out build/portable
 ```
 
 OpenTelemetry API and SDK are runtime dependencies; the HTTP/protobuf exporter
 is optional. Use `requirements-telemetry.lock` for hash-checked base dependencies
-and `requirements/telemetry.txt` for the complete pinned test/exporter environment.
+and `requirements/telemetry-hashed.txt` for the complete pinned test/exporter environment
+with hashes for published wheels across platforms.
 Build receipts and downloaded test wheels under `build/` are not source payloads.
 
 The compatibility runner also accepts an existing Python interpreter:

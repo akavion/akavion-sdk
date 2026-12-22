@@ -2,6 +2,7 @@
 from contextlib import contextmanager
 from http.server import BaseHTTPRequestHandler, HTTPServer
 import json
+import gzip
 import os
 from pathlib import Path
 import sys
@@ -75,6 +76,22 @@ class Consent(unittest.TestCase):
             'AKAVION_TELEMETRY_ENABLED':'false', 'CUSTOMER_SETTING':'preserved'})
         self.assertEqual(child['OTEL_SDK_DISABLED'], 'true')
         self.assertEqual(child['CUSTOMER_SETTING'], 'preserved')
+        self.assertEqual(child['AKAVION_TELEMETRY_ENABLED'], 'false')
+        for parent, child in (({'AKAVION_USAGE_ENABLED':'false'}, {'AKAVION_USAGE_ENABLED':'true'}),
+                              ({'AKAVION_USAGE_ENABLED':'true'}, {'AKAVION_USAGE_ENABLED':'false'})):
+            self.assertEqual(config.merge_worker_environment(parent, child)['AKAVION_USAGE_ENABLED'], 'false')
+        self.assertEqual(config.merge_worker_environment(
+            {'AKAVION_TELEMETRY_CATEGORIES':'lifecycle,accounting'},
+            {'AKAVION_TELEMETRY_CATEGORIES':'lifecycle'})['AKAVION_TELEMETRY_CATEGORIES'], 'lifecycle')
+        for malformed in (None, 7, []):
+            self.assertEqual(config.merge_worker_environment(
+                {'AKAVION_TELEMETRY_CATEGORIES':'lifecycle,accounting'},
+                {'AKAVION_TELEMETRY_CATEGORIES':malformed})['AKAVION_TELEMETRY_CATEGORIES'], '')
+        os.environ['OTEL_EXPORTER_OTLP_HEADERS'] = 'authorization=private-test-value'
+        os.environ['OTEL_EXPORTER_OTLP_METRICS_HEADERS'] = 'x-key=private-test-value'
+        forwarded = coordinator_environment()
+        self.assertNotIn('OTEL_EXPORTER_OTLP_HEADERS', forwarded)
+        self.assertNotIn('OTEL_EXPORTER_OTLP_METRICS_HEADERS', forwarded)
 
 
 class Metrics(Consent):
@@ -157,6 +174,142 @@ class Metrics(Consent):
             self.assertEqual(run.errors, 1)
             self.assertIsNone(run.provider)
 
+    def test_owned_provider_disables_trace_exemplars(self):
+        from opentelemetry.sdk.metrics.export import InMemoryMetricReader
+        from opentelemetry.trace import SpanContext, NonRecordingSpan, TraceFlags, use_span
+        reader = InMemoryMetricReader()
+        telemetry._PROVIDER = None
+        with patch('akavion.telemetry._exporter', return_value=Mock()), patch(
+                'opentelemetry.sdk.metrics.export.PeriodicExportingMetricReader', return_value=reader):
+            run = telemetry.Run('inference')
+        context = SpanContext(123, 456, False, TraceFlags(TraceFlags.SAMPLED))
+        with use_span(NonRecordingSpan(context)):
+            run.usage({'input_tokens':7})
+        data = reader.get_metrics_data()
+        for resource in data.resource_metrics:
+            for scope in resource.scope_metrics:
+                for metric in scope.metrics:
+                    for point in metric.data.data_points:
+                        self.assertFalse(point.exemplars)
+        run.close(time.monotonic()+0.2)
+
+    def test_invalid_file_is_diagnosed_and_warnings_are_sanitized(self):
+        bad = self.root / 'bad-consent'
+        bad.write_text('bad-json-synthetic')
+        bad.chmod(0o600)
+        with patch.dict(os.environ, {'AKAVION_CONSENT_FILE':str(bad)}):
+            self.assertFalse(config.categories())
+            with self.assertRaisesRegex(ValueError, 'invalid_consent'):
+                config.categories(strict=True)
+        import io
+        from contextlib import redirect_stderr
+        telemetry._PROVIDER = None
+        with patch.dict(os.environ, {'OTEL_EXPORTER_OTLP_ENDPOINT':'https://secret@example.invalid',
+                                     'OTEL_EXPORTER_OTLP_PROTOCOL':'unsupported'}):
+            with patch.object(telemetry, '_WARNED', set()), redirect_stderr(io.StringIO()) as warning:
+                first = telemetry.Run('inference')
+                second = telemetry.Run('inference')
+            self.assertEqual(first.reason, 'unsupported_otlp_protocol')
+            self.assertEqual(second.reason, first.reason)
+            self.assertEqual(warning.getvalue().count('unsupported_otlp_protocol'), 1)
+            self.assertNotIn('secret', warning.getvalue())
+            self.assertNotIn('example.invalid', warning.getvalue())
+        with patch.object(telemetry, '_WARNED', set()), patch('akavion.telemetry._exporter',
+                side_effect=ModuleNotFoundError('synthetic-private-detail', name='opentelemetry.exporter')), \
+                redirect_stderr(io.StringIO()) as warning:
+            missing = telemetry.Run('inference')
+        self.assertEqual(missing.reason, 'missing_otlp_extra')
+        self.assertNotIn('synthetic-private-detail', warning.getvalue())
+
+    def test_final_metrics_export_before_blocked_dashboard_upload(self):
+        from akavion._telemetry import Telemetry
+        from opentelemetry.proto.collector.metrics.v1.metrics_service_pb2 import ExportMetricsServiceRequest
+        received = []
+        ready = threading.Event()
+        release = threading.Event()
+        class Handler(BaseHTTPRequestHandler):
+            def log_message(self, *_args):
+                pass
+            def do_POST(self):
+                received.append(ExportMetricsServiceRequest.FromString(
+                    self.rfile.read(int(self.headers['Content-Length']))))
+                self.send_response(200)
+                self.send_header('Content-Length','0')
+                self.end_headers()
+                ready.set()
+        server = HTTPServer(('127.0.0.1',0), Handler)
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        telemetry._PROVIDER = None
+        with patch.dict(os.environ, {'OTEL_EXPORTER_OTLP_ENDPOINT':f'http://127.0.0.1:{server.server_port}',
+                                     'OTEL_METRIC_EXPORT_INTERVAL':'3600000'}):
+            run = telemetry.Run('inference')
+            self.assertEqual(run.errors, 0)
+            run.event('run_started', {})
+            run.event('gpu_binding', {'gpus':[{}]})
+            # Exercise the real final-sealing method; only native IO/dashboard
+            # transport are fixture boundaries, not OTel collection or export.
+            target = Telemetry.__new__(Telemetry)
+            target.lock = threading.RLock()
+            target.finalized = False
+            target.registration_bytes = b'fixture'
+            target.phase = 'training'
+            target.completed = 2
+            target.binding_start = (0,0)
+            target.errors = 0
+            target.otel = run
+            target.set_phase = Mock()
+            target.tick = Mock()
+            target._snapshot_drops = Mock()
+            target._write_health = Mock()
+            target._upload_final = lambda deadline: release.wait(2)
+            target.emit = lambda kind, body: run.event(kind, body)
+            deadline = time.monotonic()+0.75
+            with patch('akavion._telemetry.clock', return_value=(1_000_000_000,1_000_000_000)):
+                finalizer = threading.Thread(target=target._finalize,
+                    args=({'status':'completed'},None,None,deadline), daemon=True)
+                finalizer.start()
+                try:
+                    self.assertTrue(ready.wait(0.65), 'OTLP shutdown waited behind dashboard upload')
+                    self.assertTrue(finalizer.is_alive(), 'fixture dashboard upload did not block')
+                    points = {m.name: list(m.sum.data_points) for r in received[0].resource_metrics
+                              for scope in r.scope_metrics for m in scope.metrics}
+                    self.assertEqual(sum(p.as_int for p in points['akavion.runs']),2)
+                    self.assertEqual(sum(p.as_double for p in points['akavion.gpu.process.duration']),1)
+                finally:
+                    release.set()
+                    finalizer.join(1)
+                    run.wait(deadline)
+
+    def test_native_and_stdlib_consent_corpus_when_native_available(self):
+        from akavion_runtime import native
+        from akavion_runtime.status import Refusal
+        try:
+            module = native.module()
+        except Refusal:
+            self.skipTest('native extension absent: consent parser differential requires installed native SDK')
+        os.environ.pop('AKAVION_TELEMETRY_CATEGORIES')
+        path = self.root / 'native-consent'
+        os.environ['AKAVION_CONSENT_FILE'] = str(path)
+        cases = [dict(schema='akavion.telemetry-consent.v1', categories=value)
+                 for value in ([], ['lifecycle'], ['lifecycle','accounting'],
+                               ['planning','progress','heartbeat','metrics','evals'],
+                               ['accounting','accounting'], ['prompt'], [True])]
+        cases += [{}, dict(schema='bad',categories=[])]
+        for value in cases:
+            raw = json.dumps(value).encode()
+            path.write_bytes(raw)
+            path.chmod(0o600)
+            try:
+                expected = frozenset(module.parse_consent(raw))
+            except (Refusal, ValueError, TypeError):
+                with self.assertRaises(ValueError):
+                    config.categories(strict=True)
+            else:
+                self.assertEqual(config.categories(strict=True), expected)
+
     def test_official_http_exporter_sends_only_explicit_headers_and_safe_resource(self):
         from opentelemetry.proto.collector.metrics.v1.metrics_service_pb2 import ExportMetricsServiceRequest
         observed = []
@@ -165,6 +318,8 @@ class Metrics(Consent):
                 pass
             def do_POST(self):
                 body = self.rfile.read(int(self.headers['Content-Length']))
+                if self.headers.get('Content-Encoding') == 'gzip':
+                    body = gzip.decompress(body)
                 observed.append((self.path, dict(self.headers), body))
                 self.send_response(200)
                 self.send_header('Content-Length','0')
@@ -177,11 +332,26 @@ class Metrics(Consent):
         telemetry._PROVIDER = None
         with patch.dict(os.environ, {'OTEL_EXPORTER_OTLP_ENDPOINT':f'http://127.0.0.1:{server.server_port}',
                 'OTEL_EXPORTER_OTLP_HEADERS':'authorization=must-not-inherit',
-                'OTEL_EXPORTER_OTLP_METRICS_HEADERS':'x-test=collector-only', 'OTEL_METRIC_EXPORT_INTERVAL':'3600000'}):
+                'OTEL_EXPORTER_OTLP_METRICS_HEADERS':'x-test=collector-only',
+                'OTEL_EXPORTER_OTLP_COMPRESSION':'deflate', 'OTEL_EXPORTER_OTLP_METRICS_COMPRESSION':'gzip',
+                'OTEL_METRIC_EXPORT_INTERVAL':'3600000'}):
             run = telemetry.Run('inference')
             self.assertEqual(run.errors, 0)
             run.usage({'input_tokens':9})
             run.provider.force_flush(timeout_millis=2000)
+            if hasattr(os, 'fork'):
+                before = len(observed)
+                child = os.fork()
+                if child == 0:
+                    try:
+                        run.provider.force_flush(timeout_millis=500)
+                        time.sleep(0.15)
+                        os._exit(0)
+                    except BaseException:
+                        os._exit(7)
+                _, status = os.waitpid(child, 0)
+                self.assertEqual(os.waitstatus_to_exitcode(status), 0)
+                self.assertEqual(len(observed), before, 'inherited child exporter sent parent metrics/credentials')
             with patch.dict(os.environ, {'AKAVION_USAGE_ENABLED':'false'}):
                 run.provider.force_flush(timeout_millis=2000)
                 filtered = ExportMetricsServiceRequest.FromString(observed[-1][2])
@@ -201,6 +371,7 @@ class Metrics(Consent):
         path, headers, body = observed[0]
         self.assertEqual(path, '/v1/metrics')
         self.assertEqual(headers.get('x-test'), 'collector-only')
+        self.assertEqual(headers.get('content-encoding'), 'gzip')
         self.assertNotIn('Authorization',headers)
         message = ExportMetricsServiceRequest.FromString(body)
         resources = [{x.key: x.value.string_value for x in resource.resource.attributes}

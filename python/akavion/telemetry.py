@@ -7,12 +7,15 @@ added to metrics.
 """
 import math
 import os
+import sys
 import threading
 import time
 from urllib.parse import unquote, urlsplit
 from uuid import uuid4
 
 _PROVIDER = None
+_WARNED = set()
+_WARN_LOCK = threading.Lock()
 _COUNTERS = ('input_tokens', 'output_tokens', 'prefill_tokens', 'cache_read_tokens',
              'cache_write_tokens', 'reasoning_tokens', 'requests', 'failed_requests')
 _FRAMEWORKS = frozenset(('trl_grpo', 'verl_ppo', 'skyrl_grpo', 'miles_grpo', 'slime_grpo', 'inference'))
@@ -63,12 +66,17 @@ def _exporter():
         key, value = unquote(key.strip()), unquote(value.strip())
         if (not separator or not key or key.lower() in headers
                 or any(not (x.isalnum() and x.isascii() or x in "!#$%&'*+-.^_`|~") for x in key)
+                or key.lower() in ('host', 'content-length', 'content-type', 'content-encoding', 'connection', 'transfer-encoding')
                 or any(ord(x) < 32 or ord(x) > 126 for x in value)):
             raise ValueError('invalid_otlp_headers')
         headers[key.lower()] = value
     timeout = _number('OTEL_EXPORTER_OTLP_METRICS_TIMEOUT' if 'OTEL_EXPORTER_OTLP_METRICS_TIMEOUT' in os.environ
                       else 'OTEL_EXPORTER_OTLP_TIMEOUT', '2', 0.05, 5)
+    compression = _value('COMPRESSION') or 'none'
+    if compression not in ('none', 'gzip', 'deflate'):
+        raise ValueError('unsupported_otlp_compression')
     import requests
+    from opentelemetry.exporter.otlp.proto.http import Compression
     from opentelemetry.exporter.otlp.proto.http.metric_exporter import OTLPMetricExporter
     from opentelemetry.sdk.metrics.export import MetricExporter, MetricExportResult
     # Never forward caller-provided auth to a redirect destination.
@@ -79,18 +87,25 @@ def _exporter():
     session = NoRedirect()
     session.trust_env = False
     wrapped = OTLPMetricExporter(endpoint=endpoint, headers=headers, timeout=timeout,
-                                session=session, max_request_size=65536)
+                                session=session, compression=Compression(compression), max_request_size=65536)
     # The pinned 1.46.2 exporter merges common environment headers even when
     # signal-specific headers are supplied. Replace that private transport map
     # with the already validated, precedence-resolved values. Never mutate
     # process environment or monkey-patch the application's OTel classes.
     wrapped._client._headers = {'content-type': 'application/x-protobuf', **headers}
+    if compression != 'none':
+        wrapped._client._headers['content-encoding'] = compression
+    else:
+        wrapped._client._headers.pop('content-encoding', None)
+    creator_pid = os.getpid()
     class ConsentedExporter(MetricExporter):
         def __init__(self):
             super().__init__(preferred_temporality=wrapped._preferred_temporality,
                              preferred_aggregation=wrapped._preferred_aggregation)
         def export(self, data, timeout_millis=10000, **kwargs):
             from ._telemetry_config import categories, usage_enabled
+            if os.getpid() != creator_pid:
+                return MetricExportResult.SUCCESS
             if not {'accounting', 'lifecycle'} <= categories():
                 return MetricExportResult.SUCCESS
             if not usage_enabled():
@@ -101,9 +116,9 @@ def _exporter():
                     for resource in data.resource_metrics))
             return wrapped.export(data, timeout_millis=timeout_millis, **kwargs)
         def force_flush(self, timeout_millis=10000):
-            return wrapped.force_flush(timeout_millis=timeout_millis)
+            return True if os.getpid() != creator_pid else wrapped.force_flush(timeout_millis=timeout_millis)
         def shutdown(self, timeout_millis=30000, **kwargs):
-            return wrapped.shutdown(timeout_millis=timeout_millis, **kwargs)
+            return None if os.getpid() != creator_pid else wrapped.shutdown(timeout_millis=timeout_millis, **kwargs)
     return ConsentedExporter()
 
 
@@ -113,6 +128,8 @@ class Run:
         self.pid = os.getpid()
         self.framework = framework if framework in _FRAMEWORKS else 'inference'
         self.errors = 0
+        self.reason = None
+        self.closer = None
         self.provider = None
         self.owned = False
         self.gpus = 0
@@ -123,7 +140,7 @@ class Run:
             if not {'accounting', 'lifecycle'} <= categories():
                 return
             if _PROVIDER is None:
-                from opentelemetry.sdk.metrics import MeterProvider
+                from opentelemetry.sdk.metrics import MeterProvider, AlwaysOffExemplarFilter
                 from opentelemetry.sdk.metrics.export import PeriodicExportingMetricReader
                 from opentelemetry.sdk.resources import Resource
                 service = os.environ.get('OTEL_SERVICE_NAME', 'akavion-sdk')
@@ -137,7 +154,7 @@ class Run:
                         export_interval_millis=interval, export_timeout_millis=5000))
                 self.provider = MeterProvider(metric_readers=readers,
                     resource=Resource({'service.name': service, 'service.instance.id': str(uuid4())}),
-                    shutdown_on_exit=False)
+                    exemplar_filter=AlwaysOffExemplarFilter(), shutdown_on_exit=False)
                 self.owned = True
             else:
                 self.provider = _PROVIDER
@@ -147,9 +164,25 @@ class Run:
             self.runs = meter.create_counter('akavion.runs', unit='{run}')
             self.gpu_seconds = meter.create_counter('akavion.gpu.process.duration', unit='s',
                                                    description='Observed GPU process time lower bound')
-        except Exception:
+        except Exception as error:
             self.errors += 1
             self.provider = None
+            safe = {'invalid_otel_configuration', 'explicit_otlp_endpoint_required',
+                    'unsupported_otlp_protocol', 'unsupported_otlp_compression', 'invalid_otlp_endpoint',
+                    'invalid_otlp_headers', 'invalid_otel_service_name'}
+            self.reason = (str(error) if type(error) is ValueError and str(error) in safe else
+                           'missing_otlp_extra' if isinstance(error, ImportError) and
+                           'exporter' in (getattr(error, 'name', None) or '') else
+                           'otel_dependency_unavailable' if isinstance(error, ImportError) else
+                           'otel_provider_unavailable')
+            with _WARN_LOCK:
+                warn = self.reason not in _WARNED
+                _WARNED.add(self.reason)
+            if warn:
+                try:
+                    print('akavion: OpenTelemetry disabled (' + self.reason + ')', file=sys.stderr)
+                except OSError:
+                    pass
 
     def usage(self, counters):
         from ._telemetry_config import usage_enabled
@@ -184,18 +217,23 @@ class Run:
         except Exception:
             self.errors += 1
 
-    def close(self, deadline):
-        if not self.owned or self.provider is None or self.pid != os.getpid():
-            return
-        provider, self.provider = self.provider, None
-        def finish():
+    def wait(self, deadline):
+        if self.closer is not None:
+            self.closer.join(timeout=max(0, deadline - time.monotonic()))
+
+    def close(self, deadline, *, wait=True):
+        if self.owned and self.provider is not None and self.pid == os.getpid():
+            provider, self.provider = self.provider, None
+            def finish():
+                try:
+                    provider.shutdown(timeout_millis=max(1, int((deadline - time.monotonic()) * 1000)))
+                except Exception:
+                    self.errors += 1
             try:
-                provider.shutdown(timeout_millis=max(1, int((deadline - time.monotonic()) * 1000)))
-            except Exception:
+                self.closer = threading.Thread(target=finish, name='akavion-otel-close', daemon=True)
+                self.closer.start()
+            except RuntimeError:
+                self.closer = None
                 self.errors += 1
-        try:
-            thread = threading.Thread(target=finish, name='akavion-otel-close', daemon=True)
-            thread.start()
-            thread.join(timeout=max(0, deadline - time.monotonic()))
-        except RuntimeError:
-            self.errors += 1
+        if wait:
+            self.wait(deadline)

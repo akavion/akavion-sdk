@@ -1,0 +1,9 @@
+{
+  "schema": "akavion.strategy-config.v4",
+  "optimizations": {
+    "rescore_fusion": true,
+    "zero_advantage_row_packing": true,
+    "witness_elision": true,
+    "fast_weight_sync": true
+  }
+}

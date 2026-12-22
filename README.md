@@ -101,8 +101,10 @@ or performance guarantee is claimed.
 
 ## Documentation and community
 
+- [Examples](examples/README.md)
 - [Development and builds](docs/development.md)
 - [Compatibility and execution guards](docs/compatibility.md)
+- [Validation and limits](docs/validation.md)
 - [Telemetry and privacy](docs/telemetry.md)
 - [Contributing](CONTRIBUTING.md)
 - [Security policy](SECURITY.md)

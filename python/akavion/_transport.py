@@ -466,13 +466,17 @@ class Client:
         except (AttributeError, TypeError, ValueError):
             raise TransportError('authorization_invalid') from None
 
-    def events(self, run_id, batch):
+    def events(self, run_id, batch, *, timeout_s=EVENTS_SECONDS):
+        if type(timeout_s) not in (int, float) or not 0 < timeout_s <= EVENTS_SECONDS:
+            raise TransportError("request_deadline")
         return self._telemetry_call('POST', self.run_path(run_id) + '/events/batch',
-                                    batch, MAX_BATCH_RESPONSE, EVENTS_SECONDS)
+                                    batch, MAX_BATCH_RESPONSE, timeout_s)
 
-    def health(self, run_id, snapshot):
+    def health(self, run_id, snapshot, *, timeout_s=HEALTH_SECONDS):
+        if type(timeout_s) not in (int, float) or not 0 < timeout_s <= HEALTH_SECONDS:
+            raise TransportError("request_deadline")
         return self._telemetry_call('PUT', self.run_path(run_id) + '/health',
-                                    snapshot, MAX_HEALTH_RESPONSE, HEALTH_SECONDS)
+                                    snapshot, MAX_HEALTH_RESPONSE, timeout_s)
 
     def upload_profile(self, raw):
         if len(raw) > MAX_PROFILE:

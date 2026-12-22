@@ -79,3 +79,12 @@ not been newly GPU-qualified by the repository extraction.
 Keep code, model structure, trainable membership and objective/batching settings
 fixed for a run. Create a new trainer/run after changing them. Normal optimizer,
 weight and scheduler updates remain part of the customer's training algorithm.
+
+## Telemetry dependency compatibility
+
+The base package pins OpenTelemetry API and SDK to version 1.46.2. This is a
+compatibility contract for the reviewed exporter transport behavior; an
+environment locked to another OpenTelemetry version may need a separate virtual
+environment. Installation is not conflict-free for every pre-existing package
+lock. The optional HTTP exporter is pinned to the same release. Akavion does
+not upgrade framework or compiler pins to accommodate a telemetry conflict.
