@@ -94,6 +94,7 @@ explicit consent is still required. Credentials are needed for dashboard upload.
 | `AKAVION_TELEMETRY_ENABLED` | Global Akavion telemetry switch; explicit false disables collection and export |
 | `AKAVION_TELEMETRY_CATEGORIES` | Explicit category consent; current accounting requires `lifecycle,accounting` |
 | `AKAVION_USAGE_ENABLED` | Separate opt-in for aggregate inference counters |
+| `AKAVION_USAGE_MODE` | Set `explicit` when an integration supplies its own measured deltas through `akavion.usage.record`; automatic engine observation is then disabled |
 | `AKAVION_ENDPOINT` | Dashboard API origin, separate from the OTLP collector |
 | `AKAVION_ORG_ID` | Dashboard organization |
 | `AKAVION_TOKEN_FILE` | Private dashboard credential file; never put the token itself in environment variables |
@@ -138,14 +139,24 @@ credentials. Keep collector header values out of source, issue reports and logs.
 Supported inference counters are `input_tokens`, `output_tokens`, `prefill_tokens`,
 `cache_read_tokens`, `cache_write_tokens`, `reasoning_tokens`, `requests` and
 `failed_requests`. A framework/engine reports only quantities it actually observes;
-unknown values remain absent. Cache and reasoning counts are subsets of the
-input/output counts and must not be added a second time.
+unknown values remain absent. Prefill and cache counts are subsets of input;
+reasoning counts are a subset of output. Do not add these counts a second time.
 
 These counters describe inference consumption, not repeated training visits to
 the same tokens. The earlier verified engine observations supplied input,
 output, prefill, cache-read and request counts. The other supported fields were
 absent for those observations; a field's presence in the schema does not mean
 every framework measures it.
+
+For an explicit integration, call `akavion.usage.record` from the coordinator
+thread that owns the decorated run, with an observation ID unique within that
+run. The active run context does not automatically propagate into thread pools
+or unrelated workers. Forward their measured deltas to that coordinator instead.
+Set `AKAVION_USAGE_MODE=explicit` before starting the run to avoid combining
+manual deltas with automatic engine observations. Report each measurement through
+one path; do not also submit it through explicitly labelled usage-log deltas.
+Reusing an observation ID with
+the same counts is idempotent; it is not a way to revise an earlier observation.
 
 GPU process-interval accounting is a lower bound on device usage, separate from
 provider-allocated GPU-hours. Supported producers deduplicate workers and retain
@@ -206,6 +217,13 @@ Use `akavion flush --all` to replay retained dashboard accounting after restorin
 valid credentials and consent. Replays keep the original destination and run/event
 identities. Application telemetry configuration does not authorize any backend
 migration, package publication or GPU resource creation.
+
+Usage replay makes bounded passes: each pass has a five-second time limit, and
+the multi-directory flush shares a maximum of 64 usage records across directories.
+A large offline backlog may need repeated CLI invocations; the live background
+uploader schedules another pass after progress. A transient server rejection
+retains the record for retry and can delay later records in that run. Corrupt
+records and permanent payload rejections are quarantined locally for diagnosis.
 
 ## Application-owned providers
 

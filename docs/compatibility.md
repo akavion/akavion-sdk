@@ -10,8 +10,11 @@
 
 Python metadata currently permits 3.11–3.14. A portable wheel tag does not prove
 runtime compatibility on every platform or provide native training support.
-The extracted repository and its new artifacts need their own qualification;
-historical single-H100 and Windows results do not transfer automatically.
+The prepared native wheel targets Linux x86_64, glibc 2.39 or newer, and CPython
+3.12; its qualification uses CPython 3.12.15. Other compatible interpreters and
+platforms receive the portable account package. Linux/macOS/Windows account
+installation checks passed across Python 3.11–3.14; these do not establish native
+training support on those combinations.
 
 ## Default strategy
 
@@ -70,11 +73,11 @@ The source includes TRL, veRL, SkyRL, Miles and Slime integrations. Each has its
 own source/version, model, objective, batch, precision and topology guards.
 Integration code is not universal qualification of that framework.
 
-Earlier single-H100 TRL/veRL checks, on their original binaries, establish only
-their recorded recipes. Two-H100 checks established Baseline/control operation
-and unsupported-packing refusal; the full optimized two-GPU matrix did not pass.
-No general distributed optimization claim follows. The four-toggle default has
-not been newly GPU-qualified by the repository extraction.
+The [validation record](validation.md) binds current installation and GPU
+execution evidence to exact artifact hashes and recipes. It distinguishes real
+framework runs, synthetic-objective execution, isolated synchronization and
+numerical fixtures. Historical binaries do not qualify later source. Unsupported
+FSDP packing must refuse, and no general distributed optimization claim follows.
 
 Keep code, model structure, trainable membership and objective/batching settings
 fixed for a run. Create a new trainer/run after changing them. Normal optimizer,

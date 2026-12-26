@@ -6,6 +6,10 @@
 - Bind public README/license metadata and restored tool dependency locks to release inputs.
 - Preserve compatible OpenTelemetry families in existing training environments,
   with bounded requests and header/redirect controls at the public HTTP boundary.
+- Record exact-artifact installation and framework validation scopes, including
+  the Python 3.11–3.14 Linux/macOS/Windows account matrix.
+- Document measured counters, coordinator-thread explicit reporting and bounded
+  offline usage replay alongside the telemetry enable/disable controls.
 
 - Extract the customer SDK into the standalone `akavion/akavion-sdk` repository.
 - Run local optimized strategies without platform sign-in or access verification.
