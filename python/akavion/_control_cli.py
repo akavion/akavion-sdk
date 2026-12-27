@@ -14,8 +14,14 @@ def main(argv=None):
     parser.add_argument('--version', action='version', version=__version__)
     commands = parser.add_subparsers(dest='command', required=True)
     add_commands(commands)
+    from ._anonymous_telemetry import add_commands as telemetry_commands
+    telemetry_commands(commands)
     commands.add_parser('doctor', help='Check this portable CLI installation')
     options = parser.parse_args(argv)
+    from ._anonymous_telemetry import command as telemetry_command
+    telemetry_result = telemetry_command(options)
+    if telemetry_result is not None:
+        return telemetry_result
     result = account_command(options)
     if result is not None:
         return result

@@ -6,7 +6,7 @@ import sys
 import tempfile
 from types import SimpleNamespace
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 from uuid import uuid4
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'python'))
@@ -17,6 +17,12 @@ from akavion.usage import from_anthropic, from_openai
 
 class TokenUsage(unittest.TestCase):
     def setUp(self):
+        authenticated = patch('akavion._telemetry_config.dashboard_configured', return_value=True)
+        authenticated.start()
+        self.addCleanup(authenticated.stop)
+        anonymous = patch('akavion._anonymous_telemetry._start')
+        anonymous.start()
+        self.addCleanup(anonymous.stop)
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
         self.directory = Path(self.tmp.name)
@@ -157,7 +163,7 @@ class TokenUsage(unittest.TestCase):
             check_registration=lambda raw: raw, Outbox=lambda *_: object())
         with patch('akavion._telemetry.native.module', return_value=fake_native), patch.object(
                 Telemetry, 'emit'):
-            telemetry = Telemetry(self.directory, {'lifecycle', 'accounting'}, (), (), 60, run_id=self.run_id)
+            telemetry = Telemetry(self.directory, {'lifecycle', 'accounting'}, (), (), 60, Mock(), run_id=self.run_id)
             calls = []
             def register(framework):
                 calls.append(framework)
@@ -411,7 +417,7 @@ class TokenUsage(unittest.TestCase):
                                       check_registration=lambda raw: raw, Outbox=lambda *_: object())
         with patch('akavion._telemetry.native.module', return_value=fake_native), patch.object(Telemetry, 'emit'), patch(
                 'akavion._token_usage.UsageSpool', side_effect=OSError('storage')):
-            telemetry = Telemetry(self.directory, {'lifecycle', 'accounting'}, (), (), 60)
+            telemetry = Telemetry(self.directory, {'lifecycle', 'accounting'}, (), (), 60, Mock())
             raw = telemetry.registration(mode='profile', framework='trl_grpo')
         self.assertIsNotNone(raw)
         self.assertIsNotNone(telemetry.outbox)

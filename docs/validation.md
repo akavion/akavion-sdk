@@ -1,5 +1,41 @@
 # Validation scope
 
+## Default-on hardware telemetry change (December 27, 2026)
+
+This change is separate from the historical candidate below. Basic and coarse
+hardware analytics default on for supported local adapters; unsigned execution
+uses an in-memory path with no durable accounting or token inbox. Token/request
+counts are confined to authenticated backend accounting and excluded from OTLP.
+
+The final macOS / CPython 3.12.15 canonical suite passed 186 tests (one native
+extension skip) and four repository checks. Coverage includes the real finalization
+sequence retaining hardware after unbinding, signed-out owner/veRL gates with no
+spool creation, private credential validation, saved opt-outs, fork isolation,
+queued withdrawal, custom collector ownership and real OTLP/HTTP transport checks.
+A fresh portable installation with only base dependencies passed `pip check`,
+local status/preview commands and global-off checks. The actual SDK JSON payload
+was decoded with the official OTLP protobuf schema and ingested by the backend's
+isolated PostgreSQL contract test. Independent Opus 5.5 High review and a focused
+recheck closed both SDK P1 findings; backend review found no production P0/P1.
+
+The new policy has not been GPU-qualified as a new native artifact. The source-only
+native telemetry suite could not run successfully without the native extension;
+that failed attempt is not a qualification pass. The historical GPU results and
+wheel hashes below retain their original source identities and telemetry policy.
+The updated three-OS/four-Python CI matrix must pass for the new PR before release.
+
+Backend PR 27 includes manual schema 15 and remains undeployed. Its ordinary Rust
+workspace and final scoped PostgreSQL tests passed, but its required full backend
+CI gate is blocked by an unavailable hash-matching pinned planner binary. Do not
+publish a package relying on the default endpoint before the reviewed rollout.
+
+Review follow-ups deliberately retain fresh local credential/consent reads rather
+than cache withdrawal indefinitely. Revoked-but-locally-present credentials can
+retain bound spools for later authorized replay; server authorization is checked
+on upload. Unsupported normalized GPU families remain `other`, preserving the
+existing native protocol vocabulary. Analytics is untrusted best-effort data with
+bounded buffers; it is not exact accounting or unique-user measurement.
+
 ## Prepared 0.8.0 candidate
 
 The portable and native wheels below were built from clean SDK commit

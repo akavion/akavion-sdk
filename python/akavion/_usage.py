@@ -44,6 +44,9 @@ def is_non_coordinator_rank() -> bool:
 
 def gpu_usage_consent(path=None) -> frozenset[str]:
     """Filter explicit consent to GPU accounting + minimum lifecycle attribution only."""
+    from ._telemetry_config import dashboard_configured
+    if not dashboard_configured():
+        return frozenset()
     raw = consent(path)
     if {'accounting', 'lifecycle'} <= raw:
         return GPU_USAGE_CATEGORIES

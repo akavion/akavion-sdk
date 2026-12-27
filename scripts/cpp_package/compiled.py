@@ -17,7 +17,7 @@ DIRECTIVES = ('infer_types=False,annotation_typing=False,binding=True,'
 # Public API, account management and integrity/serialization contracts only.
 READABLE_MODULES = frozenset({
     'akavion/__init__.py', 'akavion/__main__.py',
-    'akavion/_auth_cli.py', 'akavion/_control_cli.py',
+    'akavion/_auth_cli.py', 'akavion/_control_cli.py', 'akavion/_anonymous_telemetry.py',
     'akavion/_telemetry_config.py', 'akavion/telemetry.py',
     'akavion/_credentials.py', 'akavion/_files.py', 'akavion/_transport.py',
     'akavion_runtime/__init__.py', 'akavion_runtime/__main__.py',

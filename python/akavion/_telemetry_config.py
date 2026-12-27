@@ -1,9 +1,10 @@
-"""Explicit consent resolution; never load a telemetry provider or a secret token."""
+"""Default telemetry controls with preserved explicit opt-outs; never load secret tokens."""
 import json
 import os
 from pathlib import Path
 
-AKAVION_CONTROLS = ('AKAVION_TELEMETRY_ENABLED', 'AKAVION_TELEMETRY_CATEGORIES', 'AKAVION_USAGE_ENABLED')
+AKAVION_CONTROLS = ('AKAVION_TELEMETRY_ENABLED', 'AKAVION_TELEMETRY_CATEGORIES', 'AKAVION_USAGE_ENABLED',
+    'AKAVION_TELEMETRY_BASIC_ENABLED', 'AKAVION_TELEMETRY_HARDWARE_ENABLED')
 OTEL_CONTROLS = ('OTEL_SDK_DISABLED', 'OTEL_SERVICE_NAME', 'OTEL_METRICS_EXPORTER',
     'OTEL_EXPORTER_OTLP_ENDPOINT', 'OTEL_EXPORTER_OTLP_METRICS_ENDPOINT',
     'OTEL_EXPORTER_OTLP_PROTOCOL', 'OTEL_EXPORTER_OTLP_METRICS_PROTOCOL',
@@ -66,6 +67,8 @@ def categories(path=None, *, strict=False):
                     or len(set(value['categories'])) != len(value['categories'])):
                 raise ValueError('invalid_consent')
             grant = frozenset(value['categories'])
+        if grant is None:
+            grant = frozenset(('lifecycle', 'accounting')) if saved_choice('gpu_accounting') is not False else frozenset()
         raw = os.environ.get('AKAVION_TELEMETRY_CATEGORIES')
         if raw is not None:
             parts = [] if not raw.strip() else [x.strip() for x in raw.split(',')]
@@ -95,7 +98,7 @@ def usage_enabled(*, strict=False):
             if not valid:
                 raise ValueError('invalid_consent')
             return value['enabled'] is True
-        return choice is True
+        return saved_choice('usage') is not False
     except Exception:
         if strict:
             raise ValueError("invalid_consent") from None
@@ -106,7 +109,8 @@ def merge_worker_environment(parent, supplied):
     """Intersect both parties' consent; neither can enable a disabled actor."""
     supplied = supplied or {}
     result = {**parent, **supplied}
-    for key in ('AKAVION_TELEMETRY_ENABLED', 'AKAVION_USAGE_ENABLED', 'OTEL_SDK_DISABLED'):
+    for key in (*AKAVION_CONTROLS[:1], 'AKAVION_USAGE_ENABLED', 'AKAVION_TELEMETRY_BASIC_ENABLED',
+                'AKAVION_TELEMETRY_HARDWARE_ENABLED', 'OTEL_SDK_DISABLED'):
         values = [source[key] for source in (parent, supplied) if key in source]
         if not values:
             continue
@@ -131,3 +135,44 @@ def merge_worker_environment(parent, supplied):
                 allowed &= set(parts)
         result[key] = ','.join(sorted(allowed))
     return result
+
+
+def saved_choice(key):
+    """A previously saved explicit refusal remains a refusal after upgrading."""
+    from ._credentials import config_directory, _profile
+    root = config_directory()
+    if not root.exists() or not (root / 'config.json').exists():
+        return None
+    profile = _profile(root)
+    return profile.get(key) if profile else None
+
+
+def category_enabled(name):
+    try:
+        return (not disabled() and {'lifecycle', 'accounting'} <= categories()
+                and boolean('AKAVION_TELEMETRY_' + name.upper() + '_ENABLED') is not False)
+    except Exception:
+        return False
+
+
+def dashboard_configured():
+    """Validate a complete private credential locally; never contact the dashboard.
+
+    This is a collection gate, not proof of server authorization. Upload still
+    authenticates each request and uses its original destination binding. Avoid
+    creating TLS contexts or caching credentials/authorization in a hot observer.
+    """
+    try:
+        from ._credentials import CONNECTION_KEYS, connection_environment, read_token_file
+        from ._transport import endpoint_origin, uuid4
+        environment = connection_environment()
+        endpoint, organization, token_file = (environment.get(key) for key in CONNECTION_KEYS)
+        if not endpoint or not organization or not token_file:
+            return False
+        endpoint_origin(endpoint, os.environ.get('AKAVION_DEV_LOOPBACK') == '1')
+        uuid4(organization)
+        saved = not any(key in os.environ for key in CONNECTION_KEYS)
+        read_token_file(token_file, protected=saved and os.name == 'nt')
+        return True
+    except Exception:
+        return False

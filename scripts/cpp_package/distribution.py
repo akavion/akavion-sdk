@@ -18,6 +18,7 @@ PUBLIC_MODULES = (
     'akavion/__init__.py',
     'akavion/__main__.py',
     'akavion/_auth_cli.py',
+    'akavion/_anonymous_telemetry.py',
     'akavion/_configuration.py',
     'akavion/_control_cli.py',
     'akavion/_coverage.py',
@@ -114,7 +115,7 @@ def source_receipt(root, files, *, release=False, inputs=None):
 
 def control_sources(root):
     """Portable account management contains no optimization implementation."""
-    allowed = ('akavion/_control_cli.py', 'akavion/_auth_cli.py',
+    allowed = ('akavion/_anonymous_telemetry.py', 'akavion/_control_cli.py', 'akavion/_auth_cli.py',
                'akavion/_credentials.py', 'akavion/_transport.py', 'akavion/_files.py',
                'akavion_runtime/status.py', 'akavion/_telemetry_config.py', 'akavion/telemetry.py')
     files = {}

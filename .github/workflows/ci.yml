@@ -44,4 +44,4 @@ jobs:
         if: runner.os == 'Windows'
         run: python -m unittest scripts.cpp_package.test_distribution
       - name: OpenTelemetry and consent checks
-        run: python -m unittest scripts.cpp_package.test_telemetry_config
+        run: python -m unittest scripts.cpp_package.test_telemetry_config scripts.cpp_package.test_default_telemetry scripts.cpp_package.test_dashboard_gate

@@ -1,7 +1,7 @@
 """Primary OpenTelemetry metrics; applications may inject their own MeterProvider.
 
-No global provider is modified. Collector export requires explicit consent and
-an explicit OTLP endpoint. Akavion's separate durable accounting is unaffected
+No global provider is modified. Basic/hardware metrics use the default analytics
+endpoint unless disabled or a customer collector is configured. Durable accounting is unaffected
 by collector availability. No customer content, identifiers or exception text is
 added to metrics.
 """
@@ -115,12 +115,15 @@ def _exporter():
                 return MetricExportResult.SUCCESS
             if not {'accounting', 'lifecycle'} <= categories():
                 return MetricExportResult.SUCCESS
-            if not usage_enabled():
-                from dataclasses import replace
-                data = replace(data, resource_metrics=tuple(replace(resource,
-                    scope_metrics=tuple(replace(scope, metrics=tuple(metric for metric in scope.metrics
-                        if not metric.name.startswith('akavion.inference.'))) for scope in resource.scope_metrics))
-                    for resource in data.resource_metrics))
+            from ._telemetry_config import category_enabled
+            from dataclasses import replace
+            data = replace(data, resource_metrics=tuple(replace(resource,
+                scope_metrics=tuple(replace(scope, metrics=tuple(metric for metric in scope.metrics
+                    if (metric.name == 'akavion.runs' and category_enabled('basic'))
+                    or (metric.name == 'akavion.gpu.process.duration' and category_enabled('hardware'))))
+                    for scope in resource.scope_metrics)) for resource in data.resource_metrics))
+            if not any(scope.metrics for resource in data.resource_metrics for scope in resource.scope_metrics):
+                return MetricExportResult.SUCCESS
             return wrapped.export(data, timeout_millis=timeout_millis, **kwargs)
         def force_flush(self, timeout_millis=10000):
             return True if os.getpid() != creator_pid else wrapped.force_flush(timeout_millis=timeout_millis)
@@ -131,7 +134,7 @@ def _exporter():
 
 class Run:
     """One run's finite-label metrics. Errors are isolated from customer execution."""
-    def __init__(self, framework):
+    def __init__(self, framework, *, world_size=1):
         self.pid = os.getpid()
         self.framework = framework if framework in _FRAMEWORKS else 'inference'
         self.errors = 0
@@ -142,9 +145,12 @@ class Run:
         self.gpus = 0
         self.interval_start = self.interval_end = None
         self.counters = {}
+        self.hardware = {}
+        self.world_size = world_size
         try:
             from ._telemetry_config import categories
-            if not {'accounting', 'lifecycle'} <= categories():
+            from ._telemetry_config import category_enabled
+            if not category_enabled('basic') and not category_enabled('hardware'):
                 return
             if _PROVIDER is None:
                 from opentelemetry.sdk.metrics import MeterProvider, AlwaysOffExemplarFilter
@@ -153,9 +159,15 @@ class Run:
                 service = os.environ.get('OTEL_SERVICE_NAME', 'akavion-sdk')
                 if not service or len(service) > 80 or not service.isascii() or any(ord(x) < 32 for x in service):
                     raise ValueError('invalid_otel_service_name')
-                interval = _number('OTEL_METRIC_EXPORT_INTERVAL', '60000', 100, 3600000)
+                interval = _number('OTEL_METRIC_EXPORT_INTERVAL', '900000', 100, 3600000)
                 readers = []
-                exporter = _exporter()
+                custom = ('OTEL_METRICS_EXPORTER' in os.environ
+                          or any(name.startswith('OTEL_EXPORTER_OTLP_') for name in os.environ))
+                if custom:
+                    exporter = _exporter()
+                else:
+                    from ._anonymous_telemetry import exporter as anonymous_exporter
+                    exporter = anonymous_exporter(self.hardware)
                 if exporter is not None:
                     readers.append(PeriodicExportingMetricReader(exporter,
                         export_interval_millis=interval, export_timeout_millis=5000))
@@ -166,8 +178,8 @@ class Run:
             else:
                 self.provider = _PROVIDER
             meter = self.provider.get_meter('akavion.sdk', '0.8.0')
-            self.counters = {key: meter.create_counter('akavion.inference.' + key,
-                unit='{request}' if key in ('requests', 'failed_requests') else '{token}') for key in _COUNTERS}
+            # Token/request accounting is exclusively the authenticated durable backend path.
+            self.counters = {}
             self.runs = meter.create_counter('akavion.runs', unit='{run}')
             self.gpu_seconds = meter.create_counter('akavion.gpu.process.duration', unit='s',
                                                    description='Observed GPU process time lower bound')
@@ -192,15 +204,8 @@ class Run:
                     pass
 
     def usage(self, counters):
-        from ._telemetry_config import usage_enabled
-        if self.pid != os.getpid() or self.provider is None or not usage_enabled():
-            return
-        try:
-            for key, value in counters.items():
-                if key in self.counters:
-                    self.counters[key].add(value, {'framework': self.framework})
-        except Exception:
-            self.errors += 1
+        """Token consumption is intentionally never exported through OTLP."""
+        return None
 
     def event(self, kind, body, *, mono_ns=None):
         from ._telemetry_config import categories
@@ -208,13 +213,19 @@ class Run:
             return
         try:
             attributes = {'framework': self.framework}
-            if kind == 'run_started':
+            from ._telemetry_config import category_enabled
+            basic = category_enabled('basic')
+            hardware = category_enabled('hardware')
+            if kind == 'run_started' and basic:
                 self.runs.add(1, dict(attributes, phase='started'))
-            elif kind == 'run_ended':
+            elif kind == 'run_ended' and basic:
                 self.runs.add(1, dict(attributes, phase='ended'))
             elif kind == 'gpu_binding':
                 self.gpus = len(body['gpus'])
-            elif kind == 'process_interval':
+                from ._anonymous_telemetry import hardware_attributes
+                if body['gpus']:
+                    self.hardware.update(hardware_attributes(body['gpus'], self.world_size))
+            elif kind == 'process_interval' and hardware:
                 start = body['start_mono_ns']
                 end = body['end_mono_ns'] if body['end_mono_ns'] is not None else mono_ns
                 if type(start) is int and type(end) is int and end >= start:

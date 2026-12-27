@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- Enable infrequent basic and coarse hardware analytics by default, independent
+  of sign-in, with granular controls and an easy global opt-out.
+- Restrict token/request reporting to authenticated, durable dashboard accounting;
+  exclude inference counters from OpenTelemetry analytics.
+- Add bounded account-free OTLP/HTTP JSON analytics ingestion separately from
+  authenticated consumption records. New ingestion requires its reviewed backend
+  migration and deployment before public release.
+- Preserve prior explicit telemetry opt-outs and custom collector ownership.
+
 - Prepare exact portable/native artifact manifests and offline release validation.
 - Bind public README/license metadata and restored tool dependency locks to release inputs.
 - Preserve compatible OpenTelemetry families in existing training environments,
@@ -15,7 +24,7 @@
 - Run local optimized strategies without platform sign-in or access verification.
 - Default `@akavion.optimize` and `@akavion.optimize()` to all four exact schedule
   toggles while retaining explicit strategy selection and compatibility guards.
-- Preserve browser device sign-in, explicit telemetry consent and durable replay.
+- Preserve browser device sign-in, explicit category restrictions and durable replay.
 - Use OpenTelemetry as the primary metrics system, with isolated or application-owned
   providers and optional OTLP HTTP/protobuf export.
 - Add environment-based consent, standard OTel configuration, private worker

@@ -71,7 +71,7 @@ access to resolve and authorize the requested strategy.
 ## Connect to the dashboard
 
 ```sh
-akavion auth login --gpu-accounting --usage
+akavion auth login
 akavion auth status --verify
 ```
 
@@ -79,13 +79,25 @@ Your browser opens the dashboard. Sign in, compare the confirmation code, choose
 an organization, and approve the device. The CLI saves a scoped credential;
 there is no API key to create or copy. Use `--no-browser` on a remote machine.
 
-OpenTelemetry is the primary metrics system. Configure an OTLP HTTP/protobuf
-collector or supply an application-owned meter provider. The SDK keeps durable
-Akavion accounting separately for reliable, idempotent dashboard replay.
+**Basic and hardware telemetry are enabled by default while supported SDK runs
+execute, including without sign-in.** Reports use infrequent, bounded
+OpenTelemetry exports. They contain allowlisted platform/framework and coarse GPU
+configuration information, lifecycle counts and GPU process time. No install or
+import-time reporting, workload content, or persistent machine identifier is sent.
 
-Reporting is optional and requires explicit consent. Account credentials alone
-do not enable exports. [Telemetry documentation](https://github.com/akavion/akavion-sdk/blob/main/docs/telemetry.md) describes
-configuration, counters, local retention, and privacy.
+Disable all telemetry and accounting before launching a run with:
+
+```sh
+export AKAVION_TELEMETRY_ENABLED=false
+```
+
+**Token consumption and request counts are sent only to the authenticated
+Akavion backend for signed-in users**, using durable local records and
+idempotent replay. They are excluded from OpenTelemetry analytics. Usage and
+hardware controls are independent; previous explicit opt-outs remain effective.
+A customer-configured collector replaces the default analytics destination.
+See [telemetry and privacy](https://github.com/akavion/akavion-sdk/blob/main/docs/telemetry.md)
+for the payload, destinations, cadence and category controls.
 
 ## Project status
 
