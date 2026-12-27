@@ -165,10 +165,22 @@ class DefaultTelemetry(unittest.TestCase):
         target.usage_reporter = None
         target.set_phase = target.tick = target._snapshot_drops = Mock()
         target.emit = lambda kind, body: run.event(kind, body)
+        provider, close = run.provider, run.close
+
+        def collect_then_close(deadline, **options):
+            # This regression checks inventory after the real seal sequence,
+            # independent of background-thread scheduling on a loaded runner.
+            # Force the real OTel reader/exporter at that boundary; shutdown
+            # keeps its production deadline and remains a separate concern.
+            self.assertTrue(provider.force_flush(timeout_millis=5000))
+            close(deadline, **options)
+
         deadline = time.monotonic() + 1.5
-        with patch('akavion._telemetry.clock', return_value=(1_000_000_000, 1_000_000_000)):
+        with patch('akavion._telemetry.clock', return_value=(1_000_000_000, 1_000_000_000)), \
+                patch.object(run, 'close', side_effect=collect_then_close):
             target._finalize({'status': 'completed'}, None, None, deadline, upload=False)
-        run.wait(deadline)
+        run.wait(time.monotonic() + 5)
+        self.assertFalse(run.closer.is_alive(), 'OTel shutdown did not complete')
         self.assertEqual(target.errors, 0)
         payload = json.dumps(anonymous.preview()['payloads'])
         self.assertIn('H100', payload)

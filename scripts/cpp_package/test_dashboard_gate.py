@@ -10,7 +10,7 @@ from unittest.mock import patch
 from uuid import uuid4
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'python'))
-from akavion import _telemetry_config as config, _owner_usage, _verl_usage
+from akavion import _telemetry_config as config
 from akavion._token_usage import export_consent
 from akavion._usage import gpu_usage_consent
 
@@ -37,6 +37,10 @@ class DashboardGate(unittest.TestCase):
         self.assertFalse(config.dashboard_configured())
         self.assertFalse(export_consent())
         self.assertFalse(gpu_usage_consent())
+
+    @unittest.skipIf(os.name == 'nt', 'training owner inbox uses POSIX file locks')
+    def test_unsigned_training_owners_create_no_inbox(self):
+        from akavion import _owner_usage, _verl_usage
         context = SimpleNamespace(directory=self.root / 'not-created', telemetry_id=str(uuid4()))
         with ExitStack() as stack:
             self.assertIsNone(_owner_usage.prepare_context(stack, context, 'skyrl_grpo', single_node=True))

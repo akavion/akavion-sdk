@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Keep portable credential/opt-out tests independent of POSIX training-inbox
+  imports on Windows; synchronize final hardware export regression checks.
+
 - Enable infrequent basic and coarse hardware analytics by default, independent
   of sign-in, with granular controls and an easy global opt-out.
 - Restrict token/request reporting to authenticated, durable dashboard accounting;
