@@ -27,7 +27,12 @@ class DashboardGate(unittest.TestCase):
         self.connection = {'AKAVION_ENDPOINT': 'https://api.example.invalid',
                            'AKAVION_ORG_ID': str(uuid4()),
                            'AKAVION_TOKEN_FILE': str(self.token)}
-        environment = patch.dict(os.environ, {'AKAVION_CONFIG_DIR': str(self.root / 'account')}, clear=True)
+        # Windows TLS/DPAPI initialization needs the host runtime environment
+        # (notably SystemRoot). Isolate SDK settings, not the operating system.
+        isolated = {name: value for name, value in os.environ.items()
+                    if not name.startswith(('AKAVION_', 'OTEL_'))}
+        isolated['AKAVION_CONFIG_DIR'] = str(self.root / 'account')
+        environment = patch.dict(os.environ, isolated, clear=True)
         environment.start()
         self.addCleanup(environment.stop)
 
