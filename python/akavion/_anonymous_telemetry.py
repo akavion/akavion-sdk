@@ -7,8 +7,6 @@ import os
 import platform
 import random
 import re
-import math
-from urllib.parse import urlsplit
 import sys
 import threading
 import time
@@ -105,7 +103,7 @@ def _payload(pending):
 
 
 def effective_export():
-    """Inspect configured routing without providers, secrets, threads or IO."""
+    """Inspect routing without exporters, threads or network; return safe fields only."""
     from ._telemetry_config import category_enabled
     result = {'analytics_destination': 'none', 'endpoint': None, 'interval_seconds': None}
     if not category_enabled('basic') and not category_enabled('hardware'):
@@ -116,31 +114,25 @@ def effective_export():
         return result
     custom = any(key.startswith('OTEL_EXPORTER_OTLP_') or key == 'OTEL_METRICS_EXPORTER'
                  for key in os.environ)
-    endpoint = os.environ.get('OTEL_EXPORTER_OTLP_METRICS_ENDPOINT',
-                              os.environ.get('OTEL_EXPORTER_OTLP_ENDPOINT'))
-    mode = os.environ.get('OTEL_METRICS_EXPORTER', 'otlp' if endpoint or not custom else 'none')
-    if mode == 'none':
-        return result
     try:
-        interval = float(os.environ.get('OTEL_METRIC_EXPORT_INTERVAL', '900000'))
-        if mode != 'otlp' or not math.isfinite(interval) or not 100 <= interval <= 3600000:
-            raise ValueError
+        from ._telemetry_config import otel_service_name, otel_transport_settings, _otel_number
+        otel_service_name()
+        interval = _otel_number('OTEL_METRIC_EXPORT_INTERVAL', '900000', 100, 3600000)
         if custom:
-            if not endpoint or len(endpoint) > 2048 or any(ord(c) < 33 for c in endpoint):
-                raise ValueError
-            parsed = urlsplit(endpoint)
-            if (parsed.scheme not in ('http', 'https') or not parsed.hostname
-                    or parsed.username or parsed.password or parsed.query or parsed.fragment):
-                raise ValueError
-            if 'OTEL_EXPORTER_OTLP_METRICS_ENDPOINT' not in os.environ:
-                endpoint = endpoint.rstrip('/') + '/v1/metrics'
-            result.update(analytics_destination='custom_collector', endpoint=endpoint,
+            settings = otel_transport_settings()
+            if settings is None:
+                return result
+            result.update(analytics_destination='custom_collector', endpoint=settings[0],
                           interval_seconds=interval / 1000)
         else:
             result.update(analytics_destination='akavion', endpoint=ENDPOINT,
                           interval_seconds=_INTERVAL if _STARTED else max(900, min(3600, interval / 1000)))
-    except (ValueError, TypeError):
-        result.update(analytics_destination='invalid', configuration_error='invalid_otel_configuration')
+    except (ValueError, TypeError) as error:
+        safe = {'invalid_otel_service_name', 'explicit_otlp_endpoint_required',
+                'unsupported_otlp_protocol', 'invalid_otlp_endpoint', 'invalid_otlp_headers',
+                'unsupported_otlp_compression', 'invalid_otel_configuration'}
+        result.update(analytics_destination='invalid', configuration_error=
+                      str(error) if str(error) in safe else 'invalid_otel_configuration')
     return result
 
 

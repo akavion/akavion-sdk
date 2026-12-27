@@ -109,6 +109,47 @@ class ReleaseReview(unittest.TestCase):
             self.assertEqual(analytics.effective_export()['analytics_destination'], 'application_provider')
             self.assertIsNone(analytics.effective_export()['endpoint'])
 
+    def test_status_and_runtime_share_owned_collector_validation(self):
+        endpoint = {'OTEL_EXPORTER_OTLP_ENDPOINT': 'https://collector.example.invalid'}
+        cases = [
+            ({'OTEL_SERVICE_NAME': ''}, 'invalid_otel_service_name'),
+            ({'OTEL_EXPORTER_OTLP_PROTOCOL': 'grpc'}, 'unsupported_otlp_protocol'),
+            ({'OTEL_EXPORTER_OTLP_COMPRESSION': 'invalid'}, 'unsupported_otlp_compression'),
+            ({'OTEL_EXPORTER_OTLP_TIMEOUT': 'nan'}, 'invalid_otel_configuration'),
+            ({'OTEL_EXPORTER_OTLP_HEADERS': 'Host=secret-review'}, 'invalid_otlp_headers'),
+        ]
+        with patch.object(telemetry, '_WARNED', set()):
+            for environment, expected in cases:
+                with self.subTest(expected=expected), patch.dict(os.environ, {**endpoint, **environment}):
+                    selected = analytics.effective_export()
+                    self.assertEqual(selected['analytics_destination'], 'invalid')
+                    self.assertEqual(selected['configuration_error'], expected)
+                    self.assertNotIn('secret-review', json.dumps(selected))
+                    run = telemetry.Run('trl_grpo')
+                    self.assertIsNone(run.provider)
+                    self.assertEqual(run.reason, expected)
+
+    def test_new_nonempty_binding_discards_unknown_prior_memory(self):
+        run = telemetry.Run('trl_grpo')
+        self.addCleanup(lambda: run.close(time.monotonic() + 1))
+        run.event('gpu_binding', {'gpus': [{'model': 'H100', 'memory_gib': 80}]})
+        self.assertEqual(run.hardware['gpu.memory_gib'], 80)
+        run.event('gpu_binding', {'gpus': [{'model': 'H200'}]})
+        self.assertEqual(run.hardware['gpu.model'], 'H200')
+        self.assertNotIn('gpu.memory_gib', run.hardware)
+
+    @unittest.skipIf(os.name == 'nt', 'native execution summaries use POSIX directories')
+    def test_unsigned_summary_does_not_follow_directory_symlink(self):
+        target, linked = self.root / 'target', self.root / 'linked'
+        target.mkdir(mode=0o700)
+        linked.symlink_to(target, target_is_directory=True)
+        with patch.dict(os.environ, {'AKAVION_TELEMETRY_ENABLED': 'false'}):
+            monitor = LocalMonitor(linked, 'baseline', 60)
+            monitor.start('trl_grpo', 1)
+            monitor.step(1)
+            monitor.finish()
+        self.assertEqual(list(target.iterdir()), [])
+
     @staticmethod
     def data(start, end):
         point = SimpleNamespace(attributes={'framework': 'trl_grpo', 'phase': 'started'},

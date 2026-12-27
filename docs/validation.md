@@ -27,6 +27,13 @@ signed-in cases and distinguish unsigned/default-off paths. The full native
 accounting suite still requires a compatible installed extension and remains
 unqualified on this host.
 
+The focused Neon High recheck closed all three P1 findings. Its remaining
+non-blocking observations were corrected: CLI routing and the owned exporter share
+pure configuration validation, rebinds replace prior hardware metadata, and local
+summaries refuse symlinked directories. The final local suite passed 198 tests
+(one native-extension skip) and four repository checks. The new head must retain
+its own cross-platform CI result; the earlier 12-check pass belongs to `1950c9b`.
+
 The new policy has not been GPU-qualified as a new native artifact. The source-only
 native telemetry suite could not run successfully without the native extension;
 that failed attempt is not a qualification pass. The historical GPU results and

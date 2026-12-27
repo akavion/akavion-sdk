@@ -192,7 +192,7 @@ class LocalMonitor:
         # The unsigned path must not allocate a spool, but an existing execution
         # directory still needs its local completion summary (including veRL's
         # actor-to-driver completed-step handoff).
-        if not self.directory.is_dir():
+        if self.directory.is_symlink() or not self.directory.is_dir():
             return
         try:
             write(self.directory/'telemetry-local.json', self.metadata(), 4096)

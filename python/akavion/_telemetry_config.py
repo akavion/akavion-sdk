@@ -183,3 +183,62 @@ def dashboard_configured():
         return True
     except Exception:
         return False
+
+
+def otel_service_name():
+    service = os.environ.get('OTEL_SERVICE_NAME', 'akavion-sdk')
+    if not service or len(service) > 80 or not service.isascii() or any(ord(x) < 32 for x in service):
+        raise ValueError('invalid_otel_service_name')
+    return service
+
+
+def _otel_number(name, default, minimum, maximum):
+    import math
+    number = float(os.environ.get(name, default))
+    if not math.isfinite(number) or not minimum <= number <= maximum:
+        raise ValueError('invalid_otel_configuration')
+    return number
+
+
+def _value(suffix):
+    return os.environ.get('OTEL_EXPORTER_OTLP_METRICS_' + suffix,
+                          os.environ.get('OTEL_EXPORTER_OTLP_' + suffix))
+
+
+def otel_transport_settings():
+    """Validate owned collector configuration without loading an exporter or IO."""
+    from urllib.parse import unquote, urlsplit
+    endpoint = _value('ENDPOINT')
+    mode = os.environ.get('OTEL_METRICS_EXPORTER', 'otlp' if endpoint else 'none')
+    if mode == 'none':
+        return None
+    if mode != 'otlp' or not endpoint:
+        raise ValueError('explicit_otlp_endpoint_required')
+    if _value('PROTOCOL') not in (None, 'http/protobuf'):
+        raise ValueError('unsupported_otlp_protocol')
+    url = urlsplit(endpoint)
+    if (len(endpoint) > 2048 or url.scheme not in ('http', 'https') or not url.hostname
+            or url.username or url.password or url.query or url.fragment
+            or any(ord(x) < 33 for x in endpoint)):
+        raise ValueError('invalid_otlp_endpoint')
+    if 'OTEL_EXPORTER_OTLP_METRICS_ENDPOINT' not in os.environ:
+        endpoint = endpoint.rstrip('/') + '/v1/metrics'
+    raw = _value('HEADERS') or ''
+    if len(raw) > 8192:
+        raise ValueError('invalid_otlp_headers')
+    headers = {}
+    for item in raw.split(',') if raw else ():
+        key, separator, value = item.partition('=')
+        key, value = unquote(key.strip()), unquote(value.strip())
+        if (not separator or not key or key.lower() in headers
+                or any(not (x.isalnum() and x.isascii() or x in "!#$%&'*+-.^_`|~") for x in key)
+                or key.lower() in ('host', 'content-length', 'content-type', 'content-encoding', 'connection', 'transfer-encoding')
+                or any(ord(x) < 32 or ord(x) > 126 for x in value)):
+            raise ValueError('invalid_otlp_headers')
+        headers[key.lower()] = value
+    timeout = _otel_number('OTEL_EXPORTER_OTLP_METRICS_TIMEOUT' if 'OTEL_EXPORTER_OTLP_METRICS_TIMEOUT' in os.environ
+                      else 'OTEL_EXPORTER_OTLP_TIMEOUT', '2', 0.05, 5)
+    compression = _value('COMPRESSION') or 'none'
+    if compression not in ('none', 'gzip', 'deflate'):
+        raise ValueError('unsupported_otlp_compression')
+    return endpoint, headers, timeout, compression
