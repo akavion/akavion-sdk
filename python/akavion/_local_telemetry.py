@@ -58,13 +58,13 @@ class LocalMonitor:
                 from .telemetry import Run
                 self.analytics = Run(framework, world_size=world_size)
                 self.analytics_start = time.monotonic_ns()
-                self.analytics.event('run_started', {})
                 if category_enabled('hardware'):
                     discovered = discover_gpus(world_size=world_size, devices=devices, descriptors=gpus)
                     self.bound_gpus = len(discovered)
                     self.analytics.event('gpu_binding', {'gpus': [
                         {'model': model, 'memory_gib': max(1, round(memory / (1 << 30)))}
                         for _, model, memory in discovered]})
+                self.analytics.event('run_started', {})
                 return
             categories = gpu_usage_consent()
             if not categories:
@@ -189,7 +189,10 @@ class LocalMonitor:
                     fallback_reason=None, record_sha256=None), failure=failure)
         except Exception:
             self.errors += 1
-        if self.analytics is not None and telemetry is None:
+        # The unsigned path must not allocate a spool, but an existing execution
+        # directory still needs its local completion summary (including veRL's
+        # actor-to-driver completed-step handoff).
+        if not self.directory.is_dir():
             return
         try:
             write(self.directory/'telemetry-local.json', self.metadata(), 4096)

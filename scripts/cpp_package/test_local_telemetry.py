@@ -1,5 +1,5 @@
 """Consented GPU-only SDK observation and startup access verification tests."""
-from contextlib import contextmanager, redirect_stderr
+from contextlib import contextmanager, redirect_stderr, ExitStack
 from http.server import BaseHTTPRequestHandler, HTTPServer
 import io
 import json
@@ -23,18 +23,32 @@ from akavion_runtime import native
 
 class Observation(unittest.TestCase):
     @contextmanager
-    def folder(self, categories=None):
+    def folder(self, categories=None, *, offline=True):
         with tempfile.TemporaryDirectory() as name:
             root = Path(name)
             directory = root / 'sdk'
             directory.mkdir(mode=0o700)
-            env = {key: value for key, value in os.environ.items() if not key.startswith('AKAVION_')}
+            env = {key: value for key, value in os.environ.items()
+                   if not key.startswith(('AKAVION_', 'OTEL_'))}
+            env.update(AKAVION_CONFIG_DIR=str(root / 'profile'), OTEL_METRICS_EXPORTER='none',
+                       AKAVION_USAGE_ENABLED='false')
             if categories is not None:
                 consent = root / 'consent.json'
                 consent.write_text(json.dumps(dict(schema='akavion.telemetry-consent.v1', categories=categories)))
                 consent.chmod(0o600)
                 env['AKAVION_CONSENT_FILE'] = str(consent)
-            with patch.dict(os.environ, env, clear=True):
+                token = root / 'token'
+                token.write_text('synthetic-test-token', encoding='ascii')
+                token.chmod(0o600)
+                env.update(AKAVION_ENDPOINT='https://example.invalid:443',
+                           AKAVION_ORG_ID='00000000-0000-4000-8000-000000000001',
+                           AKAVION_TOKEN_FILE=str(token))
+            with patch.dict(os.environ, env, clear=True), ExitStack() as stack:
+                if categories is not None and offline:
+                    # Retain real credential/custody validation while making
+                    # these durable-outbox fixtures explicitly offline.
+                    stack.enter_context(patch('akavion._local_telemetry.Client.environment',
+                        side_effect=TransportError('telemetry_transport_failure')))
                 yield directory
 
     @staticmethod
@@ -42,7 +56,7 @@ class Observation(unittest.TestCase):
         return [json.loads(path.read_bytes()) for path in sorted((directory / 'outbox').glob('*/seg-*.jsonl'))]
 
     def test_without_gpu_accounting_consent_no_registration_outbox_or_client(self):
-        for categories in (None, ['lifecycle'], ['accounting'], ['metrics', 'progress', 'evals']):
+        for categories in ([], ['lifecycle'], ['accounting'], ['metrics', 'progress', 'evals']):
             with self.subTest(categories=categories), self.folder(categories) as directory, patch(
                 'akavion._local_telemetry.Client.environment'
             ) as client:
@@ -54,6 +68,45 @@ class Observation(unittest.TestCase):
                 self.assertFalse((directory / 'registration.json').exists())
                 self.assertFalse((directory / 'outbox').exists())
                 self.assertFalse(monitor.metadata()['enabled'])
+
+    def test_unsigned_defaults_keep_local_completion_summary_without_accounting(self):
+        with self.folder() as directory, patch('akavion._local_telemetry.discover_gpus', return_value=[]), patch(
+                'akavion._local_telemetry.Client.environment') as client:
+            monitor = LocalMonitor(directory, 'baseline', 15)
+            monitor.start('verl_ppo', 2)
+            monitor.step(2)
+            monitor.finish()
+            client.assert_not_called()
+            self.assertIsNone(monitor.telemetry)
+            self.assertIsNone(monitor.usage)
+            self.assertTrue(monitor.metadata()['enabled'])
+            diagnostic = json.loads((directory / 'telemetry-local.json').read_bytes())
+            self.assertEqual(diagnostic['completed_steps'], 2)
+            self.assertFalse(diagnostic['usage_enabled'])
+            self.assertEqual({path.name for path in directory.iterdir()}, {'telemetry-local.json'})
+
+    def test_global_disable_keeps_completion_summary_but_starts_no_reporting(self):
+        with self.folder() as directory, patch.dict(os.environ, {'AKAVION_TELEMETRY_ENABLED': 'false'}), patch(
+                'akavion._local_telemetry.Client.environment') as client:
+            monitor = LocalMonitor(directory, 'baseline', 15)
+            monitor.start('verl_ppo', 2)
+            monitor.step(2)
+            monitor.finish()
+            client.assert_not_called()
+            self.assertIsNone(monitor.analytics)
+            self.assertIsNone(monitor.telemetry)
+            diagnostic = json.loads((directory / 'telemetry-local.json').read_bytes())
+            self.assertEqual(diagnostic['completed_steps'], 2)
+            self.assertFalse(diagnostic['enabled'])
+            self.assertEqual({path.name for path in directory.iterdir()}, {'telemetry-local.json'})
+
+    def test_durable_fixture_provides_real_private_credential_configuration(self):
+        from akavion._telemetry_config import dashboard_configured
+        with self.folder(['accounting', 'lifecycle']):
+            self.assertTrue(dashboard_configured())
+            self.assertEqual(_usage.gpu_usage_consent(), {'accounting', 'lifecycle'})
+            self.assertEqual(Path(os.environ['AKAVION_TOKEN_FILE']).stat().st_mode & 0o777, 0o600)
+            self.assertEqual(os.environ['OTEL_METRICS_EXPORTER'], 'none')
 
     def test_foreign_thread_and_nonzero_worker_rank_cannot_duplicate_observation(self):
         with self.folder(['accounting', 'lifecycle']) as directory:
@@ -409,7 +462,7 @@ class Observation(unittest.TestCase):
         thread = threading.Thread(target=server.serve_forever, daemon=True)
         thread.start()
         try:
-            with self.folder(['accounting', 'lifecycle']) as directory:
+            with self.folder(['accounting', 'lifecycle'], offline=False) as directory:
                 token = directory.parent / 'token'
                 token.write_text('synthetic-test-token')
                 token.chmod(0o600)

@@ -18,6 +18,15 @@ was decoded with the official OTLP protobuf schema and ingested by the backend's
 isolated PostgreSQL contract test. Independent Opus 5.5 High review and a focused
 recheck closed both SDK P1 findings; backend review found no production P0/P1.
 
+Neon High release review follow-ups passed 195 portable/source tests (one native
+extension skip) and four repository checks locally. They cover explicit empty
+consent-file overrides, local unsigned completion summaries, effective collector
+routing, out-of-order aggregate timestamps and synchronized hardware snapshots.
+Native accounting fixtures now explicitly configure private credentials for
+signed-in cases and distinguish unsigned/default-off paths. The full native
+accounting suite still requires a compatible installed extension and remains
+unqualified on this host.
+
 The new policy has not been GPU-qualified as a new native artifact. The source-only
 native telemetry suite could not run successfully without the native extension;
 that failed attempt is not a qualification pass. The historical GPU results and

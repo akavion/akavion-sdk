@@ -201,9 +201,12 @@ akavion telemetry status
 akavion telemetry preview
 ```
 
-Both commands are local and send nothing. A newly launched CLI has no access to
+Both commands are local and send nothing. The commands report the configured default/custom collector, application-owned
+provider or disabled destination, with the corresponding interval. They redact
+invalid credential-bearing collector URLs. A newly launched CLI has no access to
 another process's in-memory queue; its preview may be empty. The preview includes
-the destination and permitted resource fields, not a fabricated workload report.
+the destination and permitted built-in resource fields, not a fabricated workload
+report or introspection of an application-owned provider.
 
 ## Custom collectors and providers
 
@@ -238,6 +241,10 @@ is idle. A scheduled retention job is not part of this implementation.
 The application database does not store client IPs. Hosting infrastructure access
 logs can still contain source/proxy IPs and request metadata under their own
 retention settings; this policy does not claim those logs are absent.
+Unsigned runs may still write `telemetry-local.json` into an existing execution
+directory to hand completed-step metadata back to the driver. This is a local
+execution summary, not a durable accounting outbox or token record; a missing
+execution directory is not created for analytics.
 A lost analytics report cannot be reconstructed into an exact usage bill.
 
 Signed-in token and GPU records retain their original destination, timestamps and

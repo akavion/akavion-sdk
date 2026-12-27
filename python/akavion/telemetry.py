@@ -146,6 +146,7 @@ class Run:
         self.interval_start = self.interval_end = None
         self.counters = {}
         self.hardware = {}
+        self.hardware_lock = threading.Lock()
         self.world_size = world_size
         try:
             from ._telemetry_config import categories
@@ -167,7 +168,7 @@ class Run:
                     exporter = _exporter()
                 else:
                     from ._anonymous_telemetry import exporter as anonymous_exporter
-                    exporter = anonymous_exporter(self.hardware)
+                    exporter = anonymous_exporter(self.hardware, hardware_lock=self.hardware_lock)
                 if exporter is not None:
                     readers.append(PeriodicExportingMetricReader(exporter,
                         export_interval_millis=interval, export_timeout_millis=5000))
@@ -224,8 +225,9 @@ class Run:
                 self.gpus = len(body['gpus'])
                 from ._anonymous_telemetry import hardware_attributes
                 if body['gpus']:
-                    self.hardware.update(hardware_attributes(body['gpus'], self.world_size))
-            elif kind == 'process_interval' and hardware:
+                    with self.hardware_lock:
+                        self.hardware.update(hardware_attributes(body['gpus'], self.world_size))
+            elif kind == 'process_interval' and hardware and self.gpus > 0:
                 start = body['start_mono_ns']
                 end = body['end_mono_ns'] if body['end_mono_ns'] is not None else mono_ns
                 if type(start) is int and type(end) is int and end >= start:

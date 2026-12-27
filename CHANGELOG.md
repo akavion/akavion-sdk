@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Fail closed on empty consent paths and preserve local completion summaries.
+- Report effective exporter configuration and synchronize hardware snapshots.
+
 - Keep portable credential/opt-out tests independent of POSIX training-inbox
   imports on Windows; synchronize final hardware export regression checks.
 

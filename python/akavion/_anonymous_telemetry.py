@@ -1,10 +1,14 @@
 """Bounded process-local OTLP JSON analytics. No tokens or durable accounting."""
 import atexit
+from contextlib import nullcontext
 import http.client
 import json
 import os
 import platform
 import random
+import re
+import math
+from urllib.parse import urlsplit
 import sys
 import threading
 import time
@@ -35,7 +39,7 @@ def hardware_attributes(gpus, world_size):
     for gpu in gpus:
         raw = str(gpu.get('model', '')).upper()
         family = next((name for name in ('H100', 'H200', 'A100', 'B200', 'L4', 'T4', 'RTX')
-                       if name in raw), 'other')
+                       if re.search(r'(?<![A-Z0-9])' + name + r'(?![A-Z0-9])', raw)), 'other')
         families.add(family)
         value = gpu.get('memory_gib', 0)
         if type(value) is int:
@@ -45,12 +49,15 @@ def hardware_attributes(gpus, world_size):
     def count_bucket(value):
         value = min(4096, max(0, value))
         return 0 if value == 0 else 1 << (value - 1).bit_length()
-    return {'gpu.model': next(iter(families)) if len(families) == 1 else 'other',
-            'gpu.count': count_bucket(len(gpus)), 'gpu.memory_gib': bucket,
-            'cluster.world_size': count_bucket(max(1, world_size))}
+    result = {'gpu.model': next(iter(families)) if len(families) == 1 else 'other',
+              'gpu.count': count_bucket(len(gpus)),
+              'cluster.world_size': count_bucket(max(1, world_size))}
+    if memory > 0:
+        result['gpu.memory_gib'] = bucket
+    return result
 
 
-def _resource(hardware):
+def _resource(hardware, hardware_lock=None):
     from ._telemetry_config import category_enabled
     values = {'service.name': 'akavion-sdk', 'sdk.version': '0.8.0'}
     if category_enabled('hardware'):
@@ -59,7 +66,8 @@ def _resource(hardware):
         values.update({'os.type': os_name if os_name in ('linux', 'darwin', 'windows') else 'other',
                        'host.arch': 'amd64' if arch in ('x86_64', 'amd64') else
                                     'arm64' if arch in ('arm64', 'aarch64') else 'other'})
-        values.update(hardware)
+        with hardware_lock if hardware_lock is not None else nullcontext():
+            values.update(hardware)
     return values
 
 
@@ -96,13 +104,54 @@ def _payload(pending):
     return [{'resourceMetrics': [resource]} for resource in resources]
 
 
+def effective_export():
+    """Inspect configured routing without providers, secrets, threads or IO."""
+    from ._telemetry_config import category_enabled
+    result = {'analytics_destination': 'none', 'endpoint': None, 'interval_seconds': None}
+    if not category_enabled('basic') and not category_enabled('hardware'):
+        return result
+    module = sys.modules.get('akavion.telemetry')
+    if module is not None and getattr(module, '_PROVIDER', None) is not None:
+        result['analytics_destination'] = 'application_provider'
+        return result
+    custom = any(key.startswith('OTEL_EXPORTER_OTLP_') or key == 'OTEL_METRICS_EXPORTER'
+                 for key in os.environ)
+    endpoint = os.environ.get('OTEL_EXPORTER_OTLP_METRICS_ENDPOINT',
+                              os.environ.get('OTEL_EXPORTER_OTLP_ENDPOINT'))
+    mode = os.environ.get('OTEL_METRICS_EXPORTER', 'otlp' if endpoint or not custom else 'none')
+    if mode == 'none':
+        return result
+    try:
+        interval = float(os.environ.get('OTEL_METRIC_EXPORT_INTERVAL', '900000'))
+        if mode != 'otlp' or not math.isfinite(interval) or not 100 <= interval <= 3600000:
+            raise ValueError
+        if custom:
+            if not endpoint or len(endpoint) > 2048 or any(ord(c) < 33 for c in endpoint):
+                raise ValueError
+            parsed = urlsplit(endpoint)
+            if (parsed.scheme not in ('http', 'https') or not parsed.hostname
+                    or parsed.username or parsed.password or parsed.query or parsed.fragment):
+                raise ValueError
+            if 'OTEL_EXPORTER_OTLP_METRICS_ENDPOINT' not in os.environ:
+                endpoint = endpoint.rstrip('/') + '/v1/metrics'
+            result.update(analytics_destination='custom_collector', endpoint=endpoint,
+                          interval_seconds=interval / 1000)
+        else:
+            result.update(analytics_destination='akavion', endpoint=ENDPOINT,
+                          interval_seconds=_INTERVAL if _STARTED else max(900, min(3600, interval / 1000)))
+    except (ValueError, TypeError):
+        result.update(analytics_destination='invalid', configuration_error='invalid_otel_configuration')
+    return result
+
+
 def preview():
     """Pure local inspection, never starts a provider, thread or network request."""
     with _LOCK:
         payloads = _payload(_PENDING)
-    return {'endpoint': ENDPOINT, 'interval_seconds': _INTERVAL, 'payloads': payloads,
+    selection = effective_export()
+    return {**selection, 'payloads': payloads if selection['analytics_destination'] == 'akavion' else [],
             'token_accounting_destination': 'authenticated_akavion_backend_only',
-            'sample_resource': _resource({})}
+            'sample_resource': _resource({}) if selection['analytics_destination'] == 'akavion' else {}}
 
 
 def _send(body):
@@ -175,7 +224,7 @@ def _start():
                 pass
 
 
-def exporter(hardware):
+def exporter(hardware, *, hardware_lock=None):
     from opentelemetry.sdk.metrics import Counter
     from opentelemetry.sdk.metrics.export import MetricExporter, MetricExportResult, AggregationTemporality
     _start()
@@ -188,7 +237,7 @@ def exporter(hardware):
         def export(self, data, timeout_millis=10000, **kwargs):
             if os.getpid() != self.creator_pid:
                 return MetricExportResult.SUCCESS
-            resource_key_base = tuple(sorted(_resource(hardware).items()))
+            resource_key_base = tuple(sorted(_resource(hardware, hardware_lock).items()))
             with _LOCK:
                 for resource in data.resource_metrics:
                     for scope in resource.scope_metrics:
@@ -203,8 +252,8 @@ def exporter(hardware):
                                 points = metrics.setdefault((metric.name, metric.unit), {})
                                 attrs = tuple(sorted(point.attributes.items()))
                                 old = points.get(attrs)
-                                points[attrs] = (old[0] if old else point.start_time_unix_nano,
-                                                 point.time_unix_nano,
+                                points[attrs] = (min(old[0], point.start_time_unix_nano) if old else point.start_time_unix_nano,
+                                                 max(old[1], point.time_unix_nano) if old else point.time_unix_nano,
                                                  (old[2] if old else 0) + point.value)
             return MetricExportResult.SUCCESS
 
@@ -229,17 +278,10 @@ def command(options):
     if options.telemetry_action == 'preview':
         result = preview()
     else:
-        try:
-            interval = float(os.environ.get('OTEL_METRIC_EXPORT_INTERVAL', '900000')) / 1000
-            import math
-            interval = max(900, min(3600, interval)) if math.isfinite(interval) else None
-        except ValueError:
-            interval = None
         result = {'basic_enabled': category_enabled('basic'),
                   'hardware_enabled': category_enabled('hardware'),
                   'token_accounting_enabled_when_signed_in': usage_enabled(),
-                  'anonymous_token_reporting': False, 'endpoint': ENDPOINT,
-                  'interval_seconds': interval,
+                  'anonymous_token_reporting': False, **effective_export(),
                   'disable_all': 'AKAVION_TELEMETRY_ENABLED=false'}
     print(json.dumps(result, sort_keys=True))
     return 0

@@ -57,7 +57,9 @@ def categories(path=None, *, strict=False):
         environment = _environment()
         selected = path if path is not None else environment.get('AKAVION_CONSENT_FILE')
         grant = None
-        if selected:
+        if selected is not None:
+            if isinstance(selected, str) and not selected.strip():
+                raise ValueError('invalid_consent')
             value = _file(selected)
             if (type(value) is not dict or set(value) != {'schema', 'categories'}
                     or value['schema'] != 'akavion.telemetry-consent.v1'
@@ -91,7 +93,9 @@ def usage_enabled(*, strict=False):
         if choice is False:
             return False
         path = _environment().get('AKAVION_USAGE_CONSENT_FILE')
-        if path:
+        if path is not None:
+            if isinstance(path, str) and not path.strip():
+                raise ValueError('invalid_consent')
             value = _file(path)
             valid = (type(value) is dict and set(value) == {'schema', 'enabled'}
                     and value['schema'] == 'akavion.usage-consent.v1' and type(value['enabled']) is bool)
@@ -139,9 +143,12 @@ def merge_worker_environment(parent, supplied):
 
 def saved_choice(key):
     """A previously saved explicit refusal remains a refusal after upgrading."""
-    from ._credentials import config_directory, _profile
+    from ._credentials import config_directory, _profile, _directory
     root = config_directory()
-    if not root.exists() or not (root / 'config.json').exists():
+    if not root.exists():
+        return None
+    _directory(root)
+    if not (root / 'config.json').exists():
         return None
     profile = _profile(root)
     return profile.get(key) if profile else None

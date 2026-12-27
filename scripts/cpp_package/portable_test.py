@@ -12,6 +12,7 @@ def main():
     subprocess.run([options.python, '-m', 'unittest', 'scripts.cpp_package.test_distribution',
                     'scripts.cpp_package.test_default_telemetry',
                     'scripts.cpp_package.test_dashboard_gate',
+                    'scripts.cpp_package.test_release_review',
                     'scripts.cpp_package.test_telemetry_config',
                     'scripts.cpp_package.test_release_artifacts',
                     'scripts.cpp_package.test_credentials', 'scripts.cpp_package.test_token_usage',
