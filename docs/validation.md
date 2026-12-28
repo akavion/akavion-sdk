@@ -18,6 +18,7 @@ commit does not change those recorded artifact identities.
 | Portable/source suite | 198-test suite passed with one explicit native-extension skip, plus four repository checks on macOS / CPython 3.12.15 |
 | Hosted account-package matrix | All 12 checks passed at `9370142`: Linux, macOS and Windows on Python 3.11–3.14; this does not establish native training support on those platforms |
 | Exact portable installation | Fresh base-only install and `pip check` passed, including default routing, opt-out and invalid-configuration checks |
+| Upload-pair wheel selection | Real offline pip selected the native wheel for compatible Linux/CPython 3.12 tags and the portable wheel for older glibc, Linux/Python 3.11, macOS arm64 and Windows target tags; these selection checks do not run the target operating systems |
 | Native build | Exact clean Linux build, compiled bridges, six veRL CTests and package/ELF policies passed |
 | Installed native contracts | Offline Ubuntu 24 / glibc 2.39 / Linux x86_64 / CPython 3.12.15 install and `pip check` passed; 211 installed tests passed and two optional real SkyRL/Megatron tests were skipped |
 | Native build boundaries | Canonical installed `test:native` and 43 dependency/configuration boundary cases passed |
@@ -26,12 +27,38 @@ commit does not change those recorded artifact identities.
 | Live unsigned sender and opt-out | The unchanged built-in sender made one credential-free POST through `app.akavion.com` and received HTTP 200; its payload contained run counts and service/SDK/OS/architecture fields, without token or identity fields; global OFF produced zero network attempts |
 | Backend deployment | The matching production schema-15 API is live; the exact image passed pinned-planner/Linux CI, image auditing and production-mode PostgreSQL 17 TLS/readiness/shutdown checks; its deployment baselines acknowledge the verified manual rollout |
 | Live API and persistence | 24 candidate and 24 public app-proxy checks passed, covering accounting deduplication/isolation and restricted anonymous intake/privacy refusals; all original 41 table counts survived migration, all 42 tables have forced RLS, and the pre/post backups restored into isolated PostgreSQL 17 |
+| Current GPU environment installation | Normal exact-wheel installs and `pip check` passed in independent pinned TRL/veRL environment copies, retaining their OpenTelemetry 1.45.2/1.42.1 families; only the approved veRL-copy NumPy 2.3.5 fix was applied |
+| Single-H100 TRL Baseline and all-four | Both completed two updates with exact authenticated backend token totals and healthy closed GPU accounting; the synthetic-objective all-four case also required nonzero gradients, changed trainable weights and packing/synchronization evidence |
+| Unsigned single-H100 TRL and veRL | Each completed two all-four updates without credentials, backend registration or token-usage outboxes; actual unsigned sender witnesses contained only run-count/GPU-duration metrics and the permitted coarse hardware fields |
+| Full opt-out on H100 | The all-four TRL case completed two updates with changed trainable weights under `AKAVION_TELEMETRY_ENABLED=false`, with zero observed SDK transport attempts and zero OTLP requests |
+| Single-H100 veRL conservative synchronization | Two all-four updates passed with one required initial broadcast and two stationary skips, exact authenticated backend token totals and healthy closed GPU accounting; initial-broadcast elision was not exercised |
+| Two-H100 veRL Baseline | Two real distributed updates passed; one coordinator accounted for both bound GPUs without duplicate intervals, with exact backend inference totals and healthy closed GPU accounting |
+| Two-H100 optimized refusal | The all-four path refused with `verl_packing_capability`; independent journals on both ranks recorded zero attempted/completed optimizer updates, and the failed run closed with healthy GPU accounting and zero usage events |
+| Evidence retention and cleanup | Both GPU archives passed off-VM whole-file/per-member hash and credential checks, including closed accounting outboxes; fresh provider inventory confirmed both test VMs and all four temporary disks deleted, with original machine/disk/image identities and attachments preserved |
 
 The live accounting fixture uses synthetic aggregate counters, not actual model
 inference or GPU work. The unsigned CPU fixture establishes the actual sender and
 privacy boundary; it does not qualify GPU discovery or distributed accounting.
 The earlier source-only macOS native-suite failure remains an unsupported-host
 attempt, rather than being relabelled as a native pass.
+
+The current GPU recipes use `Qwen/Qwen3-4B` revision
+`1cfa9a7208912126459214e8b04321603b3df60c`, Ubuntu 24.04, glibc 2.39,
+CPython 3.12.15, H100 80GB GPUs and NVIDIA driver 580.178.04. TRL uses commit
+`def29c3fac07df25698a7b4aed8b1dcaf85457ce`, Torch 2.11.0, Transformers 4.56.2
+and vLLM 0.23.0; veRL uses its pinned 0.9.1 source set, Transformers 5.9.0 and
+vLLM 0.24.0. Each successful training case runs two updates. The position-based
+TRL reward is a synthetic execution fixture, not evidence of learning quality,
+speedup or general numerical equivalence.
+
+Input/output tokens and request counts in these GPU checks come from actual
+vLLM results. Cache-read tokens are included when the engine reports
+`num_cached_tokens`; prefill tokens are then derived as input minus cache-read
+tokens. Cache-write, reasoning and failed-request counts are absent when the
+framework does not report them. The earlier all-eight-counter CPU fixture is
+separate synthetic API/replay coverage. Signed GPU runs were independently
+re-read from production after completion, with exact totals and per-counter
+presence counts. Anonymous/custom OTLP exports contain no token counters.
 
 The Linux build host correctly refused installation of the newer
 `manylinux_2_39` wheel on its older glibc. Installed checks used the compatible
@@ -40,12 +67,16 @@ Ubuntu 24 runtime without bypassing wheel tags. Initial test-fixture failures
 isolated Python module loading and an HTTPS observer) were retained and corrected;
 no SDK source, TLS verification or dependency pin was weakened to pass them.
 
-**Remaining publication gates:** this new wheel still needs its own approved
-single-/two-H100 framework qualification. The historical results below belong to
-`3bc7478`; they do not qualify the new default policy or current wheel. Confirm
-PyPI project control/trusted publishing and approve the exact upload hashes
-separately. No package, release tag or release assets have been published by this
-validation. See [the release procedure](releasing.md).
+The current wheel passed all eight single-/two-H100 scenarios above. Two-GPU
+all-four execution remains unsupported: its expected refusal is a safety check,
+not optimized distributed execution support. Historical numerical, performance
+and synchronization fixtures below retain their original artifact identities;
+they are not new results for this wheel.
+
+**Remaining publication gates:** confirm PyPI project control/trusted publishing
+and approve the exact upload hashes separately. No package, release tag or release
+assets have been published by this validation. See
+[the release procedure](releasing.md).
 
 ## Historical 0.8.0 candidate (3bc7478)
 

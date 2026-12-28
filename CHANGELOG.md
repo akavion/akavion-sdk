@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Qualify the exact release wheel on single-H100 TRL/veRL and two-H100 veRL scenarios,
+  including account-free execution, opt-out, durable accounting and guarded
+  refusal of unsupported distributed optimization. See the [validation record](docs/validation.md)
+  for the pinned recipes and limits.
+
 - Fail closed on empty consent paths and preserve local completion summaries.
 - Report effective exporter configuration and synchronize hardware snapshots.
 
@@ -13,8 +18,7 @@
 - Restrict token/request reporting to authenticated, durable dashboard accounting;
   exclude inference counters from OpenTelemetry analytics.
 - Add bounded account-free OTLP/HTTP JSON analytics ingestion separately from
-  authenticated consumption records. New ingestion requires its reviewed backend
-  migration and deployment before public release.
+  authenticated consumption records; the reviewed schema-15 backend is deployed.
 - Preserve prior explicit telemetry opt-outs and custom collector ownership.
 
 - Prepare exact portable/native artifact manifests and offline release validation.
