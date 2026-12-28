@@ -1,58 +1,53 @@
 # Validation scope
 
-## Default-on hardware telemetry change (December 27, 2026)
+## Current release candidate (December 28, 2026)
 
-This change is separate from the historical candidate below. Basic and coarse
-hardware analytics default on for supported local adapters; unsigned execution
-uses an in-memory path with no durable accounting or token inbox. Token/request
-counts are confined to authenticated backend accounting and excluded from OTLP.
+The current artifact pair was built from clean SDK commit
+[`9370142`](https://github.com/akavion/akavion-sdk/commit/9370142206f218495ff27d447f62c0abbe0a0392).
+The complete offline verifier checked both wheels against that commit's actual
+Git blobs, metadata, licenses, RECORD and native receipts. A later documentation
+commit does not change those recorded artifact identities.
 
-The final macOS / CPython 3.12.15 canonical suite passed 186 tests (one native
-extension skip) and four repository checks. Coverage includes the real finalization
-sequence retaining hardware after unbinding, signed-out owner/veRL gates with no
-spool creation, private credential validation, saved opt-outs, fork isolation,
-queued withdrawal, custom collector ownership and real OTLP/HTTP transport checks.
-A fresh portable installation with only base dependencies passed `pip check`,
-local status/preview commands and global-off checks. The actual SDK JSON payload
-was decoded with the official OTLP protobuf schema and ingested by the backend's
-isolated PostgreSQL contract test. Independent Opus 5.5 High review and a focused
-recheck closed both SDK P1 findings; backend review found no production P0/P1.
+| Artifact | SHA-256 |
+| --- | --- |
+| `akavion-0.8.0-py3-none-any.whl` | `8693194a97f08d27c749b0d82f5b50bcd7be4a248fcbc03f4c72e18f4ca339bc` |
+| `akavion-0.8.0-cp312-cp312-manylinux_2_39_x86_64.whl` | `be84e0567bb141259828f3d0aacafb3a31e5e70be098edd489b8c96fe4d5bac0` |
 
-Neon High release review follow-ups passed 195 portable/source tests (one native
-extension skip) and four repository checks locally. They cover explicit empty
-consent-file overrides, local unsigned completion summaries, effective collector
-routing, out-of-order aggregate timestamps and synchronized hardware snapshots.
-Native accounting fixtures now explicitly configure private credentials for
-signed-in cases and distinguish unsigned/default-off paths. The full native
-accounting suite still requires a compatible installed extension and remains
-unqualified on this host.
+| Check | Result and scope |
+| --- | --- |
+| Portable/source suite | 198-test suite passed with one explicit native-extension skip, plus four repository checks on macOS / CPython 3.12.15 |
+| Hosted account-package matrix | All 12 checks passed at `9370142`: Linux, macOS and Windows on Python 3.11–3.14; this does not establish native training support on those platforms |
+| Exact portable installation | Fresh base-only install and `pip check` passed, including default routing, opt-out and invalid-configuration checks |
+| Native build | Exact clean Linux build, compiled bridges, six veRL CTests and package/ELF policies passed |
+| Installed native contracts | Offline Ubuntu 24 / glibc 2.39 / Linux x86_64 / CPython 3.12.15 install and `pip check` passed; 211 installed tests passed and two optional real SkyRL/Megatron tests were skipped |
+| Native build boundaries | Canonical installed `test:native` and 43 dependency/configuration boundary cases passed |
+| Installed-code audit | All 51 shipped ELF extensions passed the ABI audit; the installed payload reconciled with wheel hashes: 16 readable Python files and 51 extensions, without private planner or research payloads |
+| Live authenticated accounting | The exact installed wheel recorded one synthetic observation containing all eight counters, retained original bytes/identity/time through a simulated pre-send interruption, uploaded it to the real backend, then replayed after a deliberately discarded acknowledgement; the backend returned `duplicate`, retained `event_count=1` and exact totals/presence counts; the run completed with no pending records |
+| Live unsigned sender and opt-out | The unchanged built-in sender made one credential-free POST through `app.akavion.com` and received HTTP 200; its payload contained run counts and service/SDK/OS/architecture fields, without token or identity fields; global OFF produced zero network attempts |
+| Backend deployment | The matching production schema-15 API is live; the exact image passed pinned-planner/Linux CI, image auditing and production-mode PostgreSQL 17 TLS/readiness/shutdown checks; its deployment baselines acknowledge the verified manual rollout |
+| Live API and persistence | 24 candidate and 24 public app-proxy checks passed, covering accounting deduplication/isolation and restricted anonymous intake/privacy refusals; all original 41 table counts survived migration, all 42 tables have forced RLS, and the pre/post backups restored into isolated PostgreSQL 17 |
 
-The focused Neon High recheck closed all three P1 findings. Its remaining
-non-blocking observations were corrected: CLI routing and the owned exporter share
-pure configuration validation, rebinds replace prior hardware metadata, and local
-summaries refuse symlinked directories. The final local suite passed 198 tests
-(one native-extension skip) and four repository checks. The new head must retain
-its own cross-platform CI result; the earlier 12-check pass belongs to `1950c9b`.
+The live accounting fixture uses synthetic aggregate counters, not actual model
+inference or GPU work. The unsigned CPU fixture establishes the actual sender and
+privacy boundary; it does not qualify GPU discovery or distributed accounting.
+The earlier source-only macOS native-suite failure remains an unsupported-host
+attempt, rather than being relabelled as a native pass.
 
-The new policy has not been GPU-qualified as a new native artifact. The source-only
-native telemetry suite could not run successfully without the native extension;
-that failed attempt is not a qualification pass. The historical GPU results and
-wheel hashes below retain their original source identities and telemetry policy.
-The updated three-OS/four-Python CI matrix must pass for the new PR before release.
+The Linux build host correctly refused installation of the newer
+`manylinux_2_39` wheel on its older glibc. Installed checks used the compatible
+Ubuntu 24 runtime without bypassing wheel tags. Initial test-fixture failures
+(missing pinned Bun in the Rust-only builder, a test CA used as a server leaf,
+isolated Python module loading and an HTTPS observer) were retained and corrected;
+no SDK source, TLS verification or dependency pin was weakened to pass them.
 
-Backend PR 27 includes manual schema 15 and remains undeployed. Its ordinary Rust
-workspace and final scoped PostgreSQL tests passed, but its required full backend
-CI gate is blocked by an unavailable hash-matching pinned planner binary. Do not
-publish a package relying on the default endpoint before the reviewed rollout.
+**Remaining publication gates:** this new wheel still needs its own approved
+single-/two-H100 framework qualification. The historical results below belong to
+`3bc7478`; they do not qualify the new default policy or current wheel. Confirm
+PyPI project control/trusted publishing and approve the exact upload hashes
+separately. No package, release tag or release assets have been published by this
+validation. See [the release procedure](releasing.md).
 
-Review follow-ups deliberately retain fresh local credential/consent reads rather
-than cache withdrawal indefinitely. Revoked-but-locally-present credentials can
-retain bound spools for later authorized replay; server authorization is checked
-on upload. Unsupported normalized GPU families remain `other`, preserving the
-existing native protocol vocabulary. Analytics is untrusted best-effort data with
-bounded buffers; it is not exact accounting or unique-user measurement.
-
-## Prepared 0.8.0 candidate
+## Historical 0.8.0 candidate (3bc7478)
 
 The portable and native wheels below were built from clean SDK commit
 [`3bc7478`](https://github.com/akavion/akavion-sdk/commit/3bc747811449d2a962579d67017fb4fc0398ceaf).
