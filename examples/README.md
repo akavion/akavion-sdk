@@ -37,6 +37,7 @@ telemetry.configure(meter_provider=my_application_meter_provider)
 ```
 
 Configure this before starting a run. The application owns that provider's
-export, retention and shutdown behavior. Akavion still requires explicit consent
-before recording its measurements. Collector credentials are separate from the
+export, retention and shutdown behavior. Akavion applies its telemetry category controls before recording measurements;
+basic and hardware categories default on, while token/request accounting requires
+an authenticated Akavion backend connection and is not emitted through OpenTelemetry. Collector credentials are separate from the
 saved dashboard credential.

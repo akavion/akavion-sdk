@@ -2,6 +2,7 @@
 from contextlib import contextmanager
 from http.server import BaseHTTPRequestHandler, HTTPServer
 import json
+import importlib.util
 import gzip
 import os
 from pathlib import Path
@@ -17,6 +18,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'python'))
 from akavion import _telemetry_config as config, telemetry
 from akavion._token_usage import UsageSpool, flush_usage
 from akavion._credentials import coordinator_environment
+
+HAS_OTLP = importlib.util.find_spec('opentelemetry.exporter') is not None
 
 ENV = {'AKAVION_TELEMETRY_ENABLED': 'true', 'AKAVION_TELEMETRY_CATEGORIES': 'lifecycle,accounting',
        'AKAVION_USAGE_ENABLED': 'true'}
@@ -47,10 +50,10 @@ class Consent(unittest.TestCase):
             with patch.dict(os.environ, {'AKAVION_TELEMETRY_CATEGORIES': value}):
                 self.assertFalse(config.usage_enabled())
 
-    def test_true_alone_is_not_consent_and_unset_preserves_files(self):
+    def test_defaults_enable_categories_but_saved_withdrawal_remains_restrictive(self):
         os.environ.pop('AKAVION_TELEMETRY_CATEGORIES')
         os.environ.pop('AKAVION_USAGE_ENABLED')
-        self.assertFalse(config.categories())
+        self.assertEqual(config.categories(), {'lifecycle', 'accounting'})
         consent = self.root / 'consent'
         consent.write_text(json.dumps({'schema':'akavion.telemetry-consent.v1','categories':['lifecycle','accounting']}))
         consent.chmod(0o600)
@@ -97,6 +100,13 @@ class Consent(unittest.TestCase):
 class Metrics(Consent):
     def setUp(self):
         super().setUp()
+        # Legacy provider/transport checks are fully offline. Cadence and real
+        # default sender lifecycle are exercised by the dedicated analytics suite.
+        from akavion import _anonymous_telemetry as anonymous
+        starter = patch.object(anonymous, '_start')
+        starter.start()
+        self.addCleanup(starter.stop)
+        self.addCleanup(lambda: anonymous._PENDING.clear())
         from opentelemetry.sdk.metrics import MeterProvider
         from opentelemetry.sdk.metrics.export import InMemoryMetricReader
         from opentelemetry.sdk.resources import Resource
@@ -114,7 +124,7 @@ class Metrics(Consent):
         return {m.name: sum(p.value for p in m.data.data_points)
                 for r in data.resource_metrics for s in r.scope_metrics for m in s.metrics}
 
-    def test_real_metrics_cover_lifecycle_gpu_and_usage_with_finite_labels(self):
+    def test_real_metrics_cover_lifecycle_gpu_but_exclude_usage_with_finite_labels(self):
         run = telemetry.Run('trl_grpo')
         run.event('run_started', {})
         run.event('gpu_binding', {'gpus':[{},{}]})
@@ -125,7 +135,7 @@ class Metrics(Consent):
         points = self.points()
         self.assertEqual(points['akavion.runs'], 2)
         self.assertEqual(points['akavion.gpu.process.duration'], 4)
-        self.assertEqual(points['akavion.inference.input_tokens'], 7)
+        self.assertFalse(any(name.startswith('akavion.inference.') for name in points))
         with patch.dict(os.environ, {'OTEL_SDK_DISABLED':'true'}):
             run.usage({'input_tokens':100})
             run.event('run_started', {})
@@ -140,18 +150,21 @@ class Metrics(Consent):
 
     @unittest.skipIf(os.name == 'nt', 'durable training outbox requires the supported POSIX runtime')
     def test_durable_new_identity_counts_once_and_disabled_replay_is_silent(self):
+        authenticated = patch('akavion._telemetry_config.dashboard_configured', return_value=True)
+        authenticated.start()
+        self.addCleanup(authenticated.stop)
         run = telemetry.Run('inference')
         spool = UsageSpool(self.root, str(uuid4()), 'inference', str(uuid4()), observe=run.usage)
         first = spool.record({'input_tokens':7}, observation_id='same')
         self.assertEqual(spool.record({'input_tokens':7}, observation_id='same'), first)
-        self.assertEqual(self.points()['akavion.inference.input_tokens'], 7)
+        self.assertFalse(any(name.startswith('akavion.inference.') for name in self.points()))
         client = Mock()
         with patch.dict(os.environ, {'OTEL_SDK_DISABLED':'true'}):
             self.assertEqual(flush_usage(self.root, client), 0)
             self.assertIsNone(spool.record({'input_tokens':100}, observation_id='new'))
         client.register.assert_not_called()
         client.upload_usage.assert_not_called()
-        self.assertEqual(self.points()['akavion.inference.input_tokens'], 7)
+        self.assertFalse(any(name.startswith('akavion.inference.') for name in self.points()))
 
     def test_injected_provider_is_not_shutdown_or_global_provider(self):
         from opentelemetry.metrics import get_meter_provider
@@ -162,13 +175,13 @@ class Metrics(Consent):
         shutdown.assert_not_called()
         self.assertIs(get_meter_provider(), before)
 
-    def test_no_default_collector_and_bad_configuration_is_isolated(self):
+    def test_default_json_collector_and_bad_configuration_is_isolated(self):
         telemetry._PROVIDER = None
         with patch('akavion.telemetry._exporter', wraps=telemetry._exporter) as exporter:
             run = telemetry.Run('inference')
             self.assertEqual(run.errors, 0)
             run.close(time.monotonic() + 0.2)
-            exporter.assert_called_once()
+            exporter.assert_not_called()
         with patch.dict(os.environ, {'OTEL_EXPORTER_OTLP_ENDPOINT':'https://user:password@example.invalid'}):
             run = telemetry.Run('inference')
             self.assertEqual(run.errors, 1)
@@ -185,6 +198,7 @@ class Metrics(Consent):
         context = SpanContext(123, 456, False, TraceFlags(TraceFlags.SAMPLED))
         with use_span(NonRecordingSpan(context)):
             run.usage({'input_tokens':7})
+            run.event('run_started', {})
         data = reader.get_metrics_data()
         for resource in data.resource_metrics:
             for scope in resource.scope_metrics:
@@ -214,13 +228,14 @@ class Metrics(Consent):
             self.assertEqual(warning.getvalue().count('unsupported_otlp_protocol'), 1)
             self.assertNotIn('secret', warning.getvalue())
             self.assertNotIn('example.invalid', warning.getvalue())
-        with patch.object(telemetry, '_WARNED', set()), patch('akavion.telemetry._exporter',
+        with patch.dict(os.environ, {'OTEL_METRICS_EXPORTER': 'otlp'}), patch.object(telemetry, '_WARNED', set()), patch('akavion.telemetry._exporter',
                 side_effect=ModuleNotFoundError('synthetic-private-detail', name='opentelemetry.exporter')), \
                 redirect_stderr(io.StringIO()) as warning:
             missing = telemetry.Run('inference')
         self.assertEqual(missing.reason, 'missing_otlp_extra')
         self.assertNotIn('synthetic-private-detail', warning.getvalue())
 
+    @unittest.skipUnless(HAS_OTLP, 'optional OTLP/protobuf exporter not installed')
     def test_final_metrics_export_before_blocked_dashboard_upload(self):
         from akavion._telemetry import Telemetry
         from opentelemetry.proto.collector.metrics.v1.metrics_service_pb2 import ExportMetricsServiceRequest
@@ -327,6 +342,7 @@ class Metrics(Consent):
             else:
                 self.assertEqual(config.categories(strict=True), expected)
 
+    @unittest.skipUnless(HAS_OTLP, 'optional OTLP/protobuf exporter not installed')
     def test_http_transport_refuses_redirects_and_oversize_requests(self):
         from opentelemetry.sdk.metrics import MeterProvider
         from opentelemetry.sdk.metrics.export import InMemoryMetricReader, MetricExportResult
@@ -354,7 +370,7 @@ class Metrics(Consent):
                 provider = MeterProvider(metric_readers=[reader], shutdown_on_exit=False,
                     resource=Resource({'service.name': 'x' * 70000 if large else 'test'}))
                 self.addCleanup(provider.shutdown)
-                provider.get_meter('test').create_counter('bounded').add(1)
+                provider.get_meter('test').create_counter('akavion.runs').add(1, {'framework': 'inference', 'phase': 'started'})
                 with self.assertLogs('opentelemetry.exporter', level='ERROR'):
                     result = exporter.export(reader.get_metrics_data())
                 self.assertEqual(result, MetricExportResult.FAILURE)
@@ -362,6 +378,7 @@ class Metrics(Consent):
             self.assertEqual(observed[0][0], '/v1/metrics')
             self.assertLess(observed[0][1], 65536)
 
+    @unittest.skipUnless(HAS_OTLP, 'optional OTLP/protobuf exporter not installed')
     def test_official_http_exporter_sends_only_explicit_headers_and_safe_resource(self):
         from opentelemetry.proto.collector.metrics.v1.metrics_service_pb2 import ExportMetricsServiceRequest
         observed = []
@@ -390,6 +407,7 @@ class Metrics(Consent):
             run = telemetry.Run('inference')
             self.assertEqual(run.errors, 0)
             run.usage({'input_tokens':9})
+            run.event('run_started', {})
             run.provider.force_flush(timeout_millis=2000)
             if hasattr(os, 'fork'):
                 before = len(observed)
@@ -417,6 +435,7 @@ class Metrics(Consent):
             other = telemetry.Run('inference')
             self.assertEqual(other.errors, 0)
             other.usage({'input_tokens':3})
+            other.event('run_started', {})
             other.provider.force_flush(timeout_millis=2000)
             other.close(time.monotonic()+1)
         self.assertGreaterEqual(len(observed), 2)

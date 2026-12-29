@@ -273,14 +273,14 @@ class Credentials(unittest.TestCase):
         self.assertNotIn('Traceback', output)
         self.assertEqual(credentials.saved_connection(), old)
 
-    def test_browser_login_requires_separate_explicit_reporting_consent(self):
-        code, _, post, _, _ = self.browser_login([], ['auth', 'login', '--usage'])
+    def test_browser_login_default_reporting_and_explicit_optout(self):
+        code, _, post, _, _ = self.browser_login([], ['auth', 'login', '--usage', '--no-gpu-accounting'])
         self.assertEqual(code, 3)
         post.assert_not_called()
         code, _, _, _, _ = self.browser_login([self.device_result(), dict(access_token=TOKEN, org_id=ORG)],
                                              ['login', '--no-browser'])
         self.assertEqual(code, 0)
-        self.assertTrue(all(k not in credentials.saved_connection() for k in credentials.CONSENT_KEYS))
+        self.assertTrue(all(k in credentials.saved_connection() for k in credentials.CONSENT_KEYS))
 
     def test_device_login_requires_explicit_opt_in_in_scripts_and_headless_sessions(self):
         from akavion import _auth_cli

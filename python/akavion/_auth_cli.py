@@ -1,4 +1,5 @@
 """Dependency-free CLI account setup, shared by control and native packages."""
+import argparse
 import json
 import os
 import re
@@ -24,9 +25,9 @@ def _add_account_commands(commands):
     login.add_argument('--token-file', help='Advanced: use an existing private API-token file')
     login.add_argument('--no-browser', action='store_true',
                        help='Opt in to device authorization without a local browser (required in scripts/SSH)')
-    login.add_argument('--gpu-accounting', action='store_true',
+    login.add_argument('--gpu-accounting', action=argparse.BooleanOptionalAction, default=None,
                        help='Consent to GPU accounting and minimum run lifecycle metadata')
-    login.add_argument('--usage', action='store_true',
+    login.add_argument('--usage', action=argparse.BooleanOptionalAction, default=None,
                        help='Consent to aggregate token counts; requires --gpu-accounting for run registration')
     commands.add_parser('logout', help='Remove this CLI profile and its saved API token')
     status = commands.add_parser('status', help='Show account setup without displaying secrets')
@@ -179,6 +180,13 @@ def account_command(options):
         return None
     try:
         if options.command == 'login':
+            from ._telemetry_config import categories, usage_enabled, disabled
+            if options.gpu_accounting is None:
+                options.gpu_accounting = {'lifecycle', 'accounting'} <= categories()
+            if options.usage is None:
+                options.usage = options.gpu_accounting and usage_enabled()
+            if disabled():
+                options.gpu_accounting = options.usage = False
             origin = endpoint_origin(options.endpoint)
             if options.usage and not options.gpu_accounting:
                 raise CredentialError('usage_requires_gpu_accounting_consent')

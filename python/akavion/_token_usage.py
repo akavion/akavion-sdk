@@ -73,7 +73,8 @@ def accounting_consent():
 
 
 def export_consent():
-    return usage_consent() and accounting_consent()
+    from ._telemetry_config import dashboard_configured
+    return usage_consent() and accounting_consent() and dashboard_configured()
 
 
 def _directory(path):

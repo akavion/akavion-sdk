@@ -8,6 +8,7 @@ from contextlib import contextmanager
 import os
 import sys
 import threading
+import time
 
 from akavion_runtime.status import Refusal
 
@@ -28,6 +29,8 @@ class LocalMonitor:
         self.state_fallback = state_fallback
         self._verified_client = client
         self.pid, self.thread = os.getpid(), threading.get_ident()
+        self.analytics = None
+        self.analytics_start = None
         self.telemetry = None
         self.usage = None
         self.completed = 0
@@ -48,6 +51,21 @@ class LocalMonitor:
             self.setup_error = 'unsupported_world_size'
             return
         try:
+            from ._telemetry_config import category_enabled, dashboard_configured
+            if not dashboard_configured():
+                if not category_enabled('basic') and not category_enabled('hardware'):
+                    return
+                from .telemetry import Run
+                self.analytics = Run(framework, world_size=world_size)
+                self.analytics_start = time.monotonic_ns()
+                if category_enabled('hardware'):
+                    discovered = discover_gpus(world_size=world_size, devices=devices, descriptors=gpus)
+                    self.bound_gpus = len(discovered)
+                    self.analytics.event('gpu_binding', {'gpus': [
+                        {'model': model, 'memory_gib': max(1, round(memory / (1 << 30)))}
+                        for _, model, memory in discovered]})
+                self.analytics.event('run_started', {})
+                return
             categories = gpu_usage_consent()
             if not categories:
                 return
@@ -106,6 +124,9 @@ class LocalMonitor:
             self.errors += 1
             return
         self.completed = completed
+        if self.analytics is not None:
+            self.analytics.event('process_interval', {'start_mono_ns': self.analytics_start,
+                                                      'end_mono_ns': time.monotonic_ns()})
         if values and self.usage is not None:
             try:
                 counters = observed_log_counters(values)
@@ -130,7 +151,7 @@ class LocalMonitor:
     def metadata(self):
         telemetry = self.telemetry
         return dict(
-            enabled=telemetry is not None,
+            enabled=telemetry is not None or self.analytics is not None,
             run_id=telemetry.run_id if telemetry else None,
             framework=self.framework,
             usage_enabled=self.usage is not None,
@@ -151,6 +172,11 @@ class LocalMonitor:
         self.finished = True
         telemetry = self.telemetry
         try:
+            if self.analytics is not None:
+                self.analytics.event('process_interval', {'start_mono_ns': self.analytics_start,
+                                                          'end_mono_ns': time.monotonic_ns()})
+                self.analytics.event('run_ended', {})
+                self.analytics.close(time.monotonic() + 1.5)
             if telemetry is not None:
                 status = ('completed' if error is None else 'stopped'
                           if isinstance(error, (KeyboardInterrupt, SystemExit)) else 'failed')
@@ -163,6 +189,11 @@ class LocalMonitor:
                     fallback_reason=None, record_sha256=None), failure=failure)
         except Exception:
             self.errors += 1
+        # The unsigned path must not allocate a spool, but an existing execution
+        # directory still needs its local completion summary (including veRL's
+        # actor-to-driver completed-step handoff).
+        if self.directory.is_symlink() or not self.directory.is_dir():
+            return
         try:
             write(self.directory/'telemetry-local.json', self.metadata(), 4096)
         except Exception:

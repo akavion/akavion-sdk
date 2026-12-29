@@ -87,7 +87,7 @@ class DistributionTests(unittest.TestCase):
                 self.assertNotIn('akavion_runtime/composed.py', names)
                 self.assertNotIn('akavion_runtime/rescore_fusion.py', names)
                 self.assertNotIn('akavion/trl.py', names)
-                self.assertEqual(sum(name.endswith('.py') for name in names), 11)
+                self.assertEqual(sum(name.endswith('.py') for name in names), 12)
                 metadata = archive.read('akavion-0.8.0.dist-info/METADATA').decode()
                 self.assertIn('Requires-Dist: opentelemetry-api>=1.42.1,<=1.46.2', metadata)
                 self.assertIn('Requires-Dist: opentelemetry-sdk>=1.42.1,<=1.46.2', metadata)
