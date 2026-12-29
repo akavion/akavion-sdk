@@ -4,7 +4,7 @@ version = "0.8.0"
 description = "Akavion Python SDK with C++ native admission and runtime control."
 requires-python = ">=3.11,<3.15"
 # Compiled native control plus thin Python framework bridge; wheels are the customer delivery.
-dependencies = ["opentelemetry-api==1.46.2", "opentelemetry-sdk==1.46.2"]
+dependencies = ["opentelemetry-api>=1.42.1,<=1.46.2", "opentelemetry-sdk>=1.42.1,<=1.46.2"]
 
 license = "Apache-2.0"
 readme = "../README.md"
@@ -18,7 +18,7 @@ Issues = "https://github.com/akavion/akavion-sdk/issues"
 akavion = "akavion.__main__:main"
 
 [project.optional-dependencies]
-otlp = ["opentelemetry-exporter-otlp-proto-http==1.46.2"]
+otlp = ["opentelemetry-exporter-otlp-proto-http>=1.42.1,<=1.46.2"]
 # The one backend stack the trl_grpo adapter is validated against. Installing anything else makes
 # `check` / `run` answer UNSUPPORTED (exit 3). vLLM 0.23.0 is additionally required when use_vllm = true.
 trl-grpo = [

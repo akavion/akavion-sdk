@@ -10,8 +10,11 @@
 
 Python metadata currently permits 3.11–3.14. A portable wheel tag does not prove
 runtime compatibility on every platform or provide native training support.
-The extracted repository and its new artifacts need their own qualification;
-historical single-H100 and Windows results do not transfer automatically.
+The prepared native wheel targets Linux x86_64, glibc 2.39 or newer, and CPython
+3.12; its qualification uses CPython 3.12.15. Other compatible interpreters and
+platforms receive the portable account package. Linux/macOS/Windows account
+installation checks passed across Python 3.11–3.14; these do not establish native
+training support on those combinations.
 
 ## Default strategy
 
@@ -70,11 +73,11 @@ The source includes TRL, veRL, SkyRL, Miles and Slime integrations. Each has its
 own source/version, model, objective, batch, precision and topology guards.
 Integration code is not universal qualification of that framework.
 
-Earlier single-H100 TRL/veRL checks, on their original binaries, establish only
-their recorded recipes. Two-H100 checks established Baseline/control operation
-and unsupported-packing refusal; the full optimized two-GPU matrix did not pass.
-No general distributed optimization claim follows. The four-toggle default has
-not been newly GPU-qualified by the repository extraction.
+The [validation record](validation.md) binds current installation and GPU
+execution evidence to exact artifact hashes and recipes. It distinguishes real
+framework runs, synthetic-objective execution, isolated synchronization and
+numerical fixtures. Historical binaries do not qualify later source. Unsupported
+FSDP packing must refuse, and no general distributed optimization claim follows.
 
 Keep code, model structure, trainable membership and objective/batching settings
 fixed for a run. Create a new trainer/run after changing them. Normal optimizer,
@@ -82,9 +85,26 @@ weight and scheduler updates remain part of the customer's training algorithm.
 
 ## Telemetry dependency compatibility
 
-The base package pins OpenTelemetry API and SDK to version 1.46.2. This is a
-compatibility contract for the reviewed exporter transport behavior; an
-environment locked to another OpenTelemetry version may need a separate virtual
-environment. Installation is not conflict-free for every pre-existing package
-lock. The optional HTTP exporter is pinned to the same release. Akavion does
-not upgrade framework or compiler pins to accommodate a telemetry conflict.
+The base API/SDK and optional HTTP exporter permit OpenTelemetry 1.42.1 through
+1.46.2. This preserves the existing telemetry families in the pinned training
+stacks instead of forcing an upgrade. Development and clean-install qualification
+keep the exact 1.46.2 dependency hashes in `requirements/telemetry-hashed.txt`.
+The real HTTP/protobuf, consent, header, redirect and shutdown tests were run on
+1.42.1, 1.45.2 and 1.46.2; each intermediate patch release was not separately
+qualified.
+The SDK uses the public Requests transport boundary for header precedence,
+redirect rejection and a 65,536-byte limit on the wire body after compression.
+The SDK-owned provider emits a fixed set of counters with bounded labels.
+
+Keep the telemetry family already pinned by your application. If adding the
+`otlp` extra to an environment that pins only the API/SDK, include that SDK pin
+in the installation command so pip selects a matching exporter, for example:
+
+```sh
+python -m pip install 'akavion[otlp]' 'opentelemetry-sdk==1.42.1'
+python -m pip check
+```
+
+Installation cannot resolve every pre-existing package lock. Akavion does not
+change framework, compiler or application-exporter pins to accommodate conflicts;
+use a separate environment when the required versions do not overlap.

@@ -642,7 +642,10 @@ class Telemetry:
                         declared_eval_ids=list(self.eval_ids) if 'evals' in self.categories else [])
             raw = bytes(self.native.check_registration(encoded(dict(emitter_id=self.emitter_id, **body))))
             from .telemetry import Run
-            self.otel = Run(framework)
+            # Unsigned local adapters own their in-memory analytics separately.
+            # Empty-category hosted/generic registrations must not start a sender
+            # that has no admitted event stream.
+            self.otel = Run(framework, world_size=world_size) if self.categories - {'planning'} else None
             if self.categories - {'planning'}:
                 write(self.directory / 'registration.json', raw, 4096)
                 write(self.directory / 'upload-run.json', dict(run_id=self.run_id, binding=self.binding), 512)
@@ -660,7 +663,8 @@ class Telemetry:
     def _configure_usage(self, framework):
         from ._token_usage import SOURCES, UsageSpool, UsageReporter, export_consent
         from ._usage import is_non_coordinator_rank
-        if (self.outbox is not None and {'lifecycle', 'accounting'} <= self.categories
+        from ._telemetry_config import dashboard_configured
+        if (dashboard_configured() and self.client is not None and self.outbox is not None and {'lifecycle', 'accounting'} <= self.categories
                 and export_consent() and not is_non_coordinator_rank()):
             source = framework if framework in SOURCES else 'inference'
             if self.client is not None:

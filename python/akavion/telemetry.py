@@ -1,7 +1,7 @@
 """Primary OpenTelemetry metrics; applications may inject their own MeterProvider.
 
-No global provider is modified. Collector export requires explicit consent and
-an explicit OTLP endpoint. Akavion's separate durable accounting is unaffected
+No global provider is modified. Basic/hardware metrics use the default analytics
+endpoint unless disabled or a customer collector is configured. Durable accounting is unaffected
 by collector availability. No customer content, identifiers or exception text is
 added to metrics.
 """
@@ -10,7 +10,6 @@ import os
 import sys
 import threading
 import time
-from urllib.parse import unquote, urlsplit
 from uuid import uuid4
 
 _PROVIDER = None
@@ -36,67 +35,41 @@ def _number(name, default, minimum, maximum):
     return number
 
 
-def _value(suffix):
-    return os.environ.get('OTEL_EXPORTER_OTLP_METRICS_' + suffix,
-                          os.environ.get('OTEL_EXPORTER_OTLP_' + suffix))
-
-
 def _exporter():
-    endpoint = _value('ENDPOINT')
-    mode = os.environ.get('OTEL_METRICS_EXPORTER', 'otlp' if endpoint else 'none')
-    if mode == 'none':
+    from ._telemetry_config import otel_transport_settings
+    settings = otel_transport_settings()
+    if settings is None:
         return None
-    if mode != 'otlp' or not endpoint:
-        raise ValueError('explicit_otlp_endpoint_required')
-    if _value('PROTOCOL') not in (None, 'http/protobuf'):
-        raise ValueError('unsupported_otlp_protocol')
-    url = urlsplit(endpoint)
-    if (len(endpoint) > 2048 or url.scheme not in ('http', 'https') or not url.hostname
-            or url.username or url.password or url.query or url.fragment
-            or any(ord(x) < 33 for x in endpoint)):
-        raise ValueError('invalid_otlp_endpoint')
-    if 'OTEL_EXPORTER_OTLP_METRICS_ENDPOINT' not in os.environ:
-        endpoint = endpoint.rstrip('/') + '/v1/metrics'
-    raw = _value('HEADERS') or ''
-    if len(raw) > 8192:
-        raise ValueError('invalid_otlp_headers')
-    headers = {}
-    for item in raw.split(',') if raw else ():
-        key, separator, value = item.partition('=')
-        key, value = unquote(key.strip()), unquote(value.strip())
-        if (not separator or not key or key.lower() in headers
-                or any(not (x.isalnum() and x.isascii() or x in "!#$%&'*+-.^_`|~") for x in key)
-                or key.lower() in ('host', 'content-length', 'content-type', 'content-encoding', 'connection', 'transfer-encoding')
-                or any(ord(x) < 32 or ord(x) > 126 for x in value)):
-            raise ValueError('invalid_otlp_headers')
-        headers[key.lower()] = value
-    timeout = _number('OTEL_EXPORTER_OTLP_METRICS_TIMEOUT' if 'OTEL_EXPORTER_OTLP_METRICS_TIMEOUT' in os.environ
-                      else 'OTEL_EXPORTER_OTLP_TIMEOUT', '2', 0.05, 5)
-    compression = _value('COMPRESSION') or 'none'
-    if compression not in ('none', 'gzip', 'deflate'):
-        raise ValueError('unsupported_otlp_compression')
+    endpoint, headers, timeout, compression = settings
     import requests
     from opentelemetry.exporter.otlp.proto.http import Compression
     from opentelemetry.exporter.otlp.proto.http.metric_exporter import OTLPMetricExporter
     from opentelemetry.sdk.metrics.export import MetricExporter, MetricExportResult
-    # Never forward caller-provided auth to a redirect destination.
+    transport_headers = {'content-type': 'application/x-protobuf', **headers}
+    if compression != 'none':
+        transport_headers['content-encoding'] = compression
+    expected_url = requests.Request('POST', endpoint).prepare().url
+    # Enforce the final request at the public Requests boundary. Different OTel
+    # releases merge environment headers and store transport state differently.
     class NoRedirect(requests.Session):
-        def request(self, *args, **kwargs):
+        def send(self, request, **kwargs):
+            body = request.body
+            if (request.method != 'POST' or request.url != expected_url
+                    or not isinstance(body, bytes) or len(body) > 65536):
+                raise requests.RequestException('invalid_otlp_request')
+            request.headers.clear()
+            request.headers.update(transport_headers)
+            request.headers['content-length'] = str(len(body))
             kwargs['allow_redirects'] = False
-            return super().request(*args, **kwargs)
+            response = super().send(request, **kwargs)
+            if 300 <= response.status_code < 400:
+                response.close()
+                raise requests.RequestException('otlp_redirect_rejected')
+            return response
     session = NoRedirect()
     session.trust_env = False
     wrapped = OTLPMetricExporter(endpoint=endpoint, headers=headers, timeout=timeout,
-                                session=session, compression=Compression(compression), max_request_size=65536)
-    # The pinned 1.46.2 exporter merges common environment headers even when
-    # signal-specific headers are supplied. Replace that private transport map
-    # with the already validated, precedence-resolved values. Never mutate
-    # process environment or monkey-patch the application's OTel classes.
-    wrapped._client._headers = {'content-type': 'application/x-protobuf', **headers}
-    if compression != 'none':
-        wrapped._client._headers['content-encoding'] = compression
-    else:
-        wrapped._client._headers.pop('content-encoding', None)
+                                session=session, compression=Compression(compression))
     creator_pid = os.getpid()
     class ConsentedExporter(MetricExporter):
         def __init__(self):
@@ -108,12 +81,15 @@ def _exporter():
                 return MetricExportResult.SUCCESS
             if not {'accounting', 'lifecycle'} <= categories():
                 return MetricExportResult.SUCCESS
-            if not usage_enabled():
-                from dataclasses import replace
-                data = replace(data, resource_metrics=tuple(replace(resource,
-                    scope_metrics=tuple(replace(scope, metrics=tuple(metric for metric in scope.metrics
-                        if not metric.name.startswith('akavion.inference.'))) for scope in resource.scope_metrics))
-                    for resource in data.resource_metrics))
+            from ._telemetry_config import category_enabled
+            from dataclasses import replace
+            data = replace(data, resource_metrics=tuple(replace(resource,
+                scope_metrics=tuple(replace(scope, metrics=tuple(metric for metric in scope.metrics
+                    if (metric.name == 'akavion.runs' and category_enabled('basic'))
+                    or (metric.name == 'akavion.gpu.process.duration' and category_enabled('hardware'))))
+                    for scope in resource.scope_metrics)) for resource in data.resource_metrics))
+            if not any(scope.metrics for resource in data.resource_metrics for scope in resource.scope_metrics):
+                return MetricExportResult.SUCCESS
             return wrapped.export(data, timeout_millis=timeout_millis, **kwargs)
         def force_flush(self, timeout_millis=10000):
             return True if os.getpid() != creator_pid else wrapped.force_flush(timeout_millis=timeout_millis)
@@ -124,7 +100,7 @@ def _exporter():
 
 class Run:
     """One run's finite-label metrics. Errors are isolated from customer execution."""
-    def __init__(self, framework):
+    def __init__(self, framework, *, world_size=1):
         self.pid = os.getpid()
         self.framework = framework if framework in _FRAMEWORKS else 'inference'
         self.errors = 0
@@ -135,20 +111,29 @@ class Run:
         self.gpus = 0
         self.interval_start = self.interval_end = None
         self.counters = {}
+        self.hardware = {}
+        self.hardware_lock = threading.Lock()
+        self.world_size = world_size
         try:
             from ._telemetry_config import categories
-            if not {'accounting', 'lifecycle'} <= categories():
+            from ._telemetry_config import category_enabled
+            if not category_enabled('basic') and not category_enabled('hardware'):
                 return
             if _PROVIDER is None:
                 from opentelemetry.sdk.metrics import MeterProvider, AlwaysOffExemplarFilter
                 from opentelemetry.sdk.metrics.export import PeriodicExportingMetricReader
                 from opentelemetry.sdk.resources import Resource
-                service = os.environ.get('OTEL_SERVICE_NAME', 'akavion-sdk')
-                if not service or len(service) > 80 or not service.isascii() or any(ord(x) < 32 for x in service):
-                    raise ValueError('invalid_otel_service_name')
-                interval = _number('OTEL_METRIC_EXPORT_INTERVAL', '60000', 100, 3600000)
+                from ._telemetry_config import otel_service_name
+                service = otel_service_name()
+                interval = _number('OTEL_METRIC_EXPORT_INTERVAL', '900000', 100, 3600000)
                 readers = []
-                exporter = _exporter()
+                custom = ('OTEL_METRICS_EXPORTER' in os.environ
+                          or any(name.startswith('OTEL_EXPORTER_OTLP_') for name in os.environ))
+                if custom:
+                    exporter = _exporter()
+                else:
+                    from ._anonymous_telemetry import exporter as anonymous_exporter
+                    exporter = anonymous_exporter(self.hardware, hardware_lock=self.hardware_lock)
                 if exporter is not None:
                     readers.append(PeriodicExportingMetricReader(exporter,
                         export_interval_millis=interval, export_timeout_millis=5000))
@@ -159,8 +144,8 @@ class Run:
             else:
                 self.provider = _PROVIDER
             meter = self.provider.get_meter('akavion.sdk', '0.8.0')
-            self.counters = {key: meter.create_counter('akavion.inference.' + key,
-                unit='{request}' if key in ('requests', 'failed_requests') else '{token}') for key in _COUNTERS}
+            # Token/request accounting is exclusively the authenticated durable backend path.
+            self.counters = {}
             self.runs = meter.create_counter('akavion.runs', unit='{run}')
             self.gpu_seconds = meter.create_counter('akavion.gpu.process.duration', unit='s',
                                                    description='Observed GPU process time lower bound')
@@ -185,15 +170,8 @@ class Run:
                     pass
 
     def usage(self, counters):
-        from ._telemetry_config import usage_enabled
-        if self.pid != os.getpid() or self.provider is None or not usage_enabled():
-            return
-        try:
-            for key, value in counters.items():
-                if key in self.counters:
-                    self.counters[key].add(value, {'framework': self.framework})
-        except Exception:
-            self.errors += 1
+        """Token consumption is intentionally never exported through OTLP."""
+        return None
 
     def event(self, kind, body, *, mono_ns=None):
         from ._telemetry_config import categories
@@ -201,13 +179,21 @@ class Run:
             return
         try:
             attributes = {'framework': self.framework}
-            if kind == 'run_started':
+            from ._telemetry_config import category_enabled
+            basic = category_enabled('basic')
+            hardware = category_enabled('hardware')
+            if kind == 'run_started' and basic:
                 self.runs.add(1, dict(attributes, phase='started'))
-            elif kind == 'run_ended':
+            elif kind == 'run_ended' and basic:
                 self.runs.add(1, dict(attributes, phase='ended'))
             elif kind == 'gpu_binding':
                 self.gpus = len(body['gpus'])
-            elif kind == 'process_interval':
+                from ._anonymous_telemetry import hardware_attributes
+                if body['gpus']:
+                    with self.hardware_lock:
+                        self.hardware.clear()
+                        self.hardware.update(hardware_attributes(body['gpus'], self.world_size))
+            elif kind == 'process_interval' and hardware and self.gpus > 0:
                 start = body['start_mono_ns']
                 end = body['end_mono_ns'] if body['end_mono_ns'] is not None else mono_ns
                 if type(start) is int and type(end) is int and end >= start:

@@ -76,6 +76,8 @@ def main(argv=None):
     parser.add_argument('--version', action='version', version=__version__)
     commands = parser.add_subparsers(dest='command', required=True)
     add_commands(commands)
+    from ._anonymous_telemetry import add_commands as telemetry_commands
+    telemetry_commands(commands)
     check = commands.add_parser('doctor')
     check.add_argument('--dir', type=Path)
     check.add_argument('--backend', action='store_true')
@@ -93,6 +95,10 @@ def main(argv=None):
     restore.add_argument('--dir', type=Path, required=True)
     restore.add_argument('--reason')
     options = parser.parse_args(argv)
+    from ._anonymous_telemetry import command as telemetry_command
+    telemetry_result = telemetry_command(options)
+    if telemetry_result is not None:
+        return telemetry_result
     account_result = account_command(options)
     if account_result is not None:
         return account_result

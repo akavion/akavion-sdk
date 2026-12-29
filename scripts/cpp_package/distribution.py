@@ -5,9 +5,12 @@ import hashlib
 import io
 import json
 import subprocess
+import tomllib
 from pathlib import Path
 import zipfile
 
+TOOL_INPUTS = ('mise.toml', 'mise.lock', '.mise/locks/conan/2.35.0/pyproject.toml',
+               '.mise/locks/conan/2.35.0/uv.lock')
 
 # Updating this explicit public surface requires review; directory contents are
 # never package selection authority.
@@ -15,6 +18,7 @@ PUBLIC_MODULES = (
     'akavion/__init__.py',
     'akavion/__main__.py',
     'akavion/_auth_cli.py',
+    'akavion/_anonymous_telemetry.py',
     'akavion/_configuration.py',
     'akavion/_control_cli.py',
     'akavion/_coverage.py',
@@ -94,9 +98,9 @@ def source_receipt(root, files, *, release=False, inputs=None):
         return subprocess.run(['git', '-C', str(root), *args], check=True,
                               capture_output=True, text=True).stdout.strip()
     commit = git('rev-parse', 'HEAD')
-    paths = sorted(set(inputs or ()) | {
+    paths = sorted(set(inputs or ()) | set(TOOL_INPUTS) | {
         'scripts/cpp_package/build.py', 'scripts/cpp_package/distribution.py',
-        'python/pyproject.toml',
+        'python/pyproject.toml', 'pyproject.toml', 'LICENSE', 'NOTICE', 'README.md',
     })
     changed = git('status', '--porcelain=v1', '--untracked-files=all', '--', *paths)
     tracked = set(git('ls-files', '--', *paths).splitlines())
@@ -105,12 +109,13 @@ def source_receipt(root, files, *, release=False, inputs=None):
         raise ValueError('release_requires_committed_clean_package_inputs')
     return dict(schema='akavion.distribution-source.v1', commit=commit,
                 development=dirty, release_checked=release,
+                input_sha256={name: hashlib.sha256((root / name).read_bytes()).hexdigest() for name in paths},
                 payload_sha256={name: hashlib.sha256(raw).hexdigest() for name, raw in sorted(files.items())})
 
 
 def control_sources(root):
     """Portable account management contains no optimization implementation."""
-    allowed = ('akavion/_control_cli.py', 'akavion/_auth_cli.py',
+    allowed = ('akavion/_anonymous_telemetry.py', 'akavion/_control_cli.py', 'akavion/_auth_cli.py',
                'akavion/_credentials.py', 'akavion/_transport.py', 'akavion/_files.py',
                'akavion_runtime/status.py', 'akavion/_telemetry_config.py', 'akavion/telemetry.py')
     files = {}
@@ -140,6 +145,8 @@ if __name__ == '__main__':
 
 
 def write_wheel(out, files, version, tag, *, pure, extras=None, receipt=None):
+    root = Path(__file__).resolve().parents[2]
+    project = tomllib.loads((root / 'python/pyproject.toml').read_text(encoding='utf-8'))['project']
     info = 'akavion-' + version + '.dist-info'
     # Public wheels share package compatibility; cp312 still pins the native ABI.
     python_requirement = '>=3.11,<3.15' if pure or version == '0.8.0' else '>=3.12,<3.13'
@@ -149,16 +156,17 @@ def write_wheel(out, files, version, tag, *, pure, extras=None, receipt=None):
     metadata += ('License-Expression: Apache-2.0\n'
                  'License-File: LICENSE\nLicense-File: NOTICE\n'
                  'Project-URL: Homepage, https://github.com/akavion/akavion-sdk\n'
-                 'Project-URL: Issues, https://github.com/akavion/akavion-sdk/issues\n'
-                 'Requires-Dist: opentelemetry-api==1.46.2\n'
-                 'Requires-Dist: opentelemetry-sdk==1.46.2\n')
-    extras = {**(extras or {}), 'otlp': ['opentelemetry-exporter-otlp-proto-http==1.46.2']}
+                 'Project-URL: Documentation, https://github.com/akavion/akavion-sdk/tree/main/docs\n'
+                 'Project-URL: Issues, https://github.com/akavion/akavion-sdk/issues\n')
+    for requirement in project['dependencies']:
+        metadata += 'Requires-Dist: ' + requirement + '\n'
+    extras = {**(extras or {}), 'otlp': project['optional-dependencies']['otlp']}
     for extra, requirements in extras.items():
         metadata += 'Provides-Extra: ' + extra + '\n'
         for requirement in requirements:
             metadata += 'Requires-Dist: ' + requirement + ' ; extra == "' + extra + '"\n'
     files = dict(files)
-    root = Path(__file__).resolve().parents[2]
+    metadata += 'Description-Content-Type: text/markdown; charset=UTF-8\n\n' + (root / 'README.md').read_bytes().decode('utf-8')
     for license_file in ('LICENSE', 'NOTICE'):
         files[info + '/licenses/' + license_file] = (root / license_file).read_bytes()
     if receipt is not None:

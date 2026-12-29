@@ -22,8 +22,8 @@ refuse rather than silently changing the algorithm or dropping toggles.
 
 ## Installation
 
-Package publication is pending. Build and install a wheel from this repository
-using the [development guide](docs/development.md). Once published:
+Install a published release with pip. To build a wheel from source, follow the
+[development guide](https://github.com/akavion/akavion-sdk/blob/main/docs/development.md):
 
 ```sh
 python -m pip install akavion
@@ -50,7 +50,7 @@ def train():
 
 All-four execution has stricter requirements than upstream framework defaults.
 For example, a TRL configuration with `use_vllm=False` does not admit fast weight
-sync. See [supported configurations](docs/compatibility.md) before running.
+sync. See [supported configurations](https://github.com/akavion/akavion-sdk/blob/main/docs/compatibility.md) before running.
 
 Explicit strategy selection remains available for targeted execution:
 
@@ -71,7 +71,7 @@ access to resolve and authorize the requested strategy.
 ## Connect to the dashboard
 
 ```sh
-akavion auth login --gpu-accounting --usage
+akavion auth login
 akavion auth status --verify
 ```
 
@@ -79,20 +79,32 @@ Your browser opens the dashboard. Sign in, compare the confirmation code, choose
 an organization, and approve the device. The CLI saves a scoped credential;
 there is no API key to create or copy. Use `--no-browser` on a remote machine.
 
-OpenTelemetry is the primary metrics system. Configure an OTLP HTTP/protobuf
-collector or supply an application-owned meter provider. The SDK keeps durable
-Akavion accounting separately for reliable, idempotent dashboard replay.
+**Basic and hardware telemetry are enabled by default while supported SDK runs
+execute, including without sign-in.** Reports use infrequent, bounded
+OpenTelemetry exports. They contain allowlisted platform/framework and coarse GPU
+configuration information, lifecycle counts and GPU process time. No install or
+import-time reporting, workload content, or persistent machine identifier is sent.
 
-Reporting is optional and requires explicit consent. Account credentials alone
-do not enable exports. [Telemetry documentation](docs/telemetry.md) describes
-configuration, counters, local retention, and privacy.
+Disable all telemetry and accounting before launching a run with:
+
+```sh
+export AKAVION_TELEMETRY_ENABLED=false
+```
+
+**Token consumption and request counts are sent only to the authenticated
+Akavion backend for signed-in users**, using durable local records and
+idempotent replay. They are excluded from OpenTelemetry analytics. Usage and
+hardware controls are independent; previous explicit opt-outs remain effective.
+A customer-configured collector replaces the default analytics destination.
+See [telemetry and privacy](https://github.com/akavion/akavion-sdk/blob/main/docs/telemetry.md)
+for the payload, destinations, cadence and category controls.
 
 ## Project status
 
-This repository is the standalone SDK source extraction. Historical binaries and
-GPU results retain their original identities: neither moving the source nor
-changing the default qualifies a new artifact. The extracted release still needs
-its own native/GPU qualification and package publication.
+Execution support is qualified for specific artifacts, framework versions and
+recipes. Consult the [validation record](https://github.com/akavion/akavion-sdk/blob/main/docs/validation.md)
+for the current evidence and limits. Historical binaries and GPU results retain
+their original identities; source changes do not inherit their qualification.
 
 Integrations exist for TRL, veRL, SkyRL, Miles, and Slime. Support is specific to
 framework versions, objectives, models, and topology; presence of an adapter does
@@ -101,17 +113,17 @@ or performance guarantee is claimed.
 
 ## Documentation and community
 
-- [Examples](examples/README.md)
-- [Development and builds](docs/development.md)
-- [Compatibility and execution guards](docs/compatibility.md)
-- [Validation and limits](docs/validation.md)
-- [Telemetry and privacy](docs/telemetry.md)
-- [Contributing](CONTRIBUTING.md)
-- [Security policy](SECURITY.md)
-- [Code of conduct](CODE_OF_CONDUCT.md)
-- [Changelog](CHANGELOG.md)
+- [Examples](https://github.com/akavion/akavion-sdk/blob/main/examples/README.md)
+- [Development and builds](https://github.com/akavion/akavion-sdk/blob/main/docs/development.md)
+- [Compatibility and execution guards](https://github.com/akavion/akavion-sdk/blob/main/docs/compatibility.md)
+- [Validation and limits](https://github.com/akavion/akavion-sdk/blob/main/docs/validation.md)
+- [Telemetry and privacy](https://github.com/akavion/akavion-sdk/blob/main/docs/telemetry.md)
+- [Contributing](https://github.com/akavion/akavion-sdk/blob/main/CONTRIBUTING.md)
+- [Security policy](https://github.com/akavion/akavion-sdk/blob/main/SECURITY.md)
+- [Code of conduct](https://github.com/akavion/akavion-sdk/blob/main/CODE_OF_CONDUCT.md)
+- [Changelog](https://github.com/akavion/akavion-sdk/blob/main/CHANGELOG.md)
 
 ## License
 
-Akavion-owned SDK source is licensed under [Apache-2.0](LICENSE).
-Third-party components retain their respective licenses; see [NOTICE](NOTICE).
+Akavion-owned SDK source is licensed under [Apache-2.0](https://github.com/akavion/akavion-sdk/blob/main/LICENSE).
+Third-party components retain their respective licenses; see [NOTICE](https://github.com/akavion/akavion-sdk/blob/main/NOTICE).
